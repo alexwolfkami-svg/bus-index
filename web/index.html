@@ -263,7 +263,9 @@
   .grade{font-family:var(--serif);font-weight:600;line-height:1;letter-spacing:-.01em}
   .g-A{color:#2e7d54}.g-B{color:#5c8a3a}.g-C{color:#b8860b}.g-D{color:#c56a1a}.g-F{color:#c0392b}
   /* lead story */
-  .lead{max-width:1060px;margin:0 auto;padding:30px 22px 0}
+  .lead{max-width:1060px;margin:0 auto;padding:26px 22px 0}
+  .masthead{margin:0 0 10px}
+  .masthead svg{width:clamp(210px,30vw,300px);height:auto;display:block}
   .lead .hed{font-family:var(--serif);font-weight:500;font-size:clamp(34px,5.4vw,60px);line-height:1.02;
     letter-spacing:-.022em;margin:10px 0 0;max-width:15ch}
   .lead .deck{font-size:18px;line-height:1.55;color:#2a2a2a;max-width:66ch;margin:16px 0 0;font-weight:400}
@@ -1080,6 +1082,24 @@ const SORTS=[
   {k:"bunch", n:"Most bunching", f:(a,b)=>b.avg_cv-a.avg_cv},
 ];
 let _homeN=14, _homeBoro="all", _homeSort="worst", _homeQ="", _homeFocus=false;
+const BUS_SVG=`<svg viewBox="0 0 380 120" role="img" aria-label="A New York City bus">
+  <line x1="4" y1="104" x2="376" y2="104" stroke="#1f1b16" stroke-width="2.5"/>
+  <rect x="10" y="22" width="352" height="66" rx="9" fill="#2850ad"/>
+  <rect x="10" y="73" width="352" height="5" fill="#ffffff2b"/>
+  <rect x="22" y="34" width="300" height="28" rx="3" fill="#eaf1fb"/>
+  <g stroke="#2850ad" stroke-width="3.2">
+    <line x1="74" y1="34" x2="74" y2="62"/><line x1="126" y1="34" x2="126" y2="62"/>
+    <line x1="178" y1="34" x2="178" y2="62"/><line x1="230" y1="34" x2="230" y2="62"/>
+    <line x1="282" y1="34" x2="282" y2="62"/></g>
+  <rect x="330" y="34" width="24" height="28" rx="3" fill="#eaf1fb"/>
+  <rect x="22" y="25" width="104" height="9" rx="1.5" fill="#141414"/>
+  <text x="27" y="32.4" font-family="'IBM Plex Mono',monospace" font-size="7.2" fill="#ffb24d" letter-spacing="1.4">BUS INDEX</text>
+  <rect x="150" y="62" width="30" height="26" fill="#1c3b88"/><line x1="165" y1="62" x2="165" y2="88" stroke="#eaf1fb" stroke-width="1.6"/>
+  <rect x="250" y="62" width="30" height="26" fill="#1c3b88"/><line x1="265" y1="62" x2="265" y2="88" stroke="#eaf1fb" stroke-width="1.6"/>
+  <circle cx="356" cy="80" r="3.4" fill="#ffd36b"/>
+  <circle cx="92" cy="90" r="16" fill="#1a1a1a"/><circle cx="92" cy="90" r="6.5" fill="#efe8d8"/>
+  <circle cx="300" cy="90" r="16" fill="#1a1a1a"/><circle cx="300" cy="90" r="6.5" fill="#efe8d8"/>
+</svg>`;
 function renderHome(){
   const body=document.getElementById("homeBody");
   const scored=DATA.routes.filter(r=>r.awt!=null);
@@ -1101,15 +1121,26 @@ function renderHome(){
   const sortDef=SORTS.find(s=>s.k===_homeSort)||SORTS[0];
   const worst=[...scoredB].filter(r=>r.ewt!=null).sort(sortDef.f);
   const shown=qs?worst.filter(match):worst.slice(0,_homeN);
-  // "most reliable" = frequent AND schedule-faithful (a sparse express route that just
-  // matches its thin timetable isn't a 'good' bus to a rider), so gate on frequency.
-  const best=[...scoredB].filter(r=>r.ewt!=null && r.sched_mean_hw && r.sched_mean_hw<=12)
-                        .sort((a,b)=>a.ewt-b.ewt).slice(0,6);
-  const bestCards=best.length?best.map(r=>`<div class="bestcard" data-route="${r.route_id}">
+  // "The other end" = the OPPOSITE extreme of the active sort, so it updates with it.
+  // The schedule-faithfulness "best" view gets a frequency gate (a sparse express route
+  // that just matches its thin timetable isn't a 'good' bus to a rider).
+  const OTHER={
+    worst:{sub:"most reliable frequent routes · comes often, keeps its schedule", good:true,  gate:true},
+    best: {sub:"least reliable · for contrast",                                   good:false, gate:false},
+    wait: {sub:"shortest typical waits",                                          good:true,  gate:false},
+    freq: {sub:"least frequent routes · longest scheduled gaps",                  good:false, gate:false},
+    infreq:{sub:"most frequent routes",                                           good:true,  gate:false},
+    bunch:{sub:"steadiest routes · least bunching",                               good:true,  gate:false},
+  };
+  const om=OTHER[_homeSort]||OTHER.worst;
+  let otherPool=scoredB.filter(r=>r.ewt!=null);
+  if(om.gate) otherPool=otherPool.filter(r=>r.sched_mean_hw && r.sched_mean_hw<=12);
+  const best=[...otherPool].sort((a,b)=>sortDef.f(b,a)).slice(0,6);   // reverse of current sort
+  const bestCards=best.length?best.map(r=>`<div class="bestcard" data-route="${r.route_id}" style="border-top-color:${om.good?'var(--good)':'var(--bad)'}">
       <div class="besttop">${bullet(r.route_id)}<span class="grade g-${gradeOf(r.ewt)}" style="font-size:19px">${gradeOf(r.ewt)}</span></div>
       <div class="bestnm">${r.long_name||""}</div>
-      <div class="num" style="font-size:12.5px;color:var(--muted)">${r.awt.toFixed(0)} min typical · ${r.ewt>0?"+":""}${r.ewt.toFixed(1)} excess</div></div>`).join("")
-    :`<div class="source" style="padding:14px 0">No frequent routes in this borough.</div>`;
+      <div class="num" style="font-size:12.5px;color:var(--muted)">${r.awt.toFixed(0)} min typical · ${r.ewt>0?"+":""}${r.ewt.toFixed(1)} excess · every ${r.sched_mean_hw!=null?r.sched_mean_hw.toFixed(0):"?"}m</div></div>`).join("")
+    :`<div class="source" style="padding:14px 0">Not enough routes here.</div>`;
   const rows=shown.length?shown.map((r,i)=>{ const g=gradeOf(r.ewt);
     return `<tr data-route="${r.route_id}">
       <td class="l rk">${i+1}</td>
@@ -1131,6 +1162,7 @@ function renderHome(){
     <div class="filterbar nb"><div class="fgroup"><span class="flabel">Borough</span>${boroTabs}</div></div>`;
   body.innerHTML=`
     <div class="lead">
+      <div class="masthead">${BUS_SVG}</div>
       <div class="kicker">Bus Index · an independent reliability record · ${S.days} days of NYC buses</div>
       <h1 class="hed">The timetable implies a ${Math.round(swtMed)}-minute wait.<br>You wait ${Math.round(awtMed)}.</h1>
       <div class="leadgrid">
@@ -1168,7 +1200,7 @@ function renderHome(){
     <hr class="rule">
     <div class="league">
       <div class="lghead"><h2>The other end</h2>
-        <span class="source" style="margin:0">most reliable frequent routes · comes often, keeps its schedule</span></div>
+        <span class="source" style="margin:0">${om.sub}</span></div>
       <div class="bestgrid">${bestCards}</div>
     </div>
     <hr class="rule">
