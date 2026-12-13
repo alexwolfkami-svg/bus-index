@@ -214,6 +214,16 @@
   @media(max-width:720px){.ybgrid{grid-template-columns:1fr 1fr}}
   @media(max-width:460px){.ybgrid{grid-template-columns:1fr}}
   .ybcard{max-width:760px;margin:22px auto 0}
+  .ybhead{display:flex;align-items:center;justify-content:space-between;gap:14px;
+    padding-bottom:14px;border-bottom:2px solid var(--txt)}
+  .ybhL{display:flex;align-items:center;gap:12px;min-width:0}
+  .ybhnm{font-family:var(--serif);font-size:21px;font-weight:500;line-height:1.15;letter-spacing:-.01em}
+  .ybgrade{font-size:58px;font-weight:600;line-height:.9;flex:none}
+  .ybstat{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 16px;margin:16px 0 6px}
+  .ybbig .n{font-family:var(--serif);font-size:52px;font-weight:600;letter-spacing:-.02em}
+  .ybbig .u{font-family:var(--mono);font-size:13px;color:var(--muted);margin-left:8px;text-transform:uppercase;letter-spacing:.04em}
+  .ybpct{font-size:14px;color:var(--muted)}
+  .ybsv{max-width:none;margin:10px 0 16px}
   .ybverdict{font-size:19px;line-height:1.6;margin:4px 0 8px} .ybverdict b{color:var(--txt)}
   .ybmeta{font-size:12px;color:var(--muted);margin-bottom:8px}
   .todwrap{display:flex;gap:10px;align-items:flex-end;height:84px;margin:6px 0}
@@ -1127,6 +1137,14 @@ function busClass(rid){ const r=(rid||"").toUpperCase();   // borough tint
 function bullet(rid,big){ return `<span class="bul ${busClass(rid)}${big?' lg':''}">${rid}</span>`; }
 function median(a){ if(!a.length)return null; const s=[...a].sort((x,y)=>x-y); const m=s.length>>1;
   return s.length%2?s[m]:(s[m-1]+s[m])/2; }
+// shared A–F grade on excess wait (same percentile cuts the home league table uses)
+let _gThresh=null;
+function ewtThresholds(){ if(_gThresh)return _gThresh;
+  const es=DATA.routes.map(r=>r.ewt).filter(x=>x!=null).sort((a,b)=>a-b);
+  const q=f=>es[Math.min(es.length-1,Math.max(0,Math.floor(f*es.length)))];
+  _gThresh={A:q(.22),B:q(.47),C:q(.73),D:q(.975)}; return _gThresh; }
+function ewtGrade(e){ if(e==null)return null; const t=ewtThresholds();
+  return e<=t.A?"A":e<=t.B?"B":e<=t.C?"C":e<=t.D?"D":"F"; }
 const BOROS=[{k:"all",n:"All"},{k:"mn",n:"Manhattan"},{k:"bx",n:"Bronx"},{k:"bk",n:"Brooklyn"},{k:"qn",n:"Queens"},{k:"si",n:"Staten Island"}];
 const HW=r=>r.sched_mean_hw!=null?r.sched_mean_hw:1e9;   // unknown schedule sorts last
 const SORTS=[
@@ -1362,9 +1380,25 @@ function ybShow(r, awts){
       <div class="ybse" style="color:${colWaitAbs((s.hw/2)*(1+s.cv*s.cv))}">${s.e!=null?(s.e>0?"+":"")+s.e.toFixed(0)+" min":"—"}</div></div>`).join("")}</div>
     <p class="count">Stops with ≥200 observed arrivals, worst excess wait first.</p>`
     :`<p class="count">Not enough per-stop data on this route to rank its stops.</p>`;
+  const g=ewtGrade(r.ewt);
+  const svMax=Math.max(1,r.awt||0,r.swt||0)*1.08;
+  const svBars=hasSched&&r.swt!=null?`<div class="svchart ybsv">
+      <div class="svrow"><div class="svlbl">Timetable</div>
+        <div class="svbar"><div class="svfill sched" style="width:${Math.max(16,100*r.swt/svMax)}%">${r.swt.toFixed(1)} min</div></div></div>
+      <div class="svrow"><div class="svlbl">Reality</div>
+        <div class="svbar"><div class="svfill actual" style="width:${Math.max(16,100*r.awt/svMax)}%">${r.awt.toFixed(1)} min</div></div></div>
+    </div>`:"";
   rep.innerHTML=`
     <div class="ybcard">
-      <div class="eyebrow">${r.long_name||""}</div>
+      <div class="ybhead">
+        <div class="ybhL">${bullet(r.route_id,true)}<div class="ybhnm">${r.long_name||""}</div></div>
+        ${g?`<div class="ybgrade grade g-${g}" title="Grade, relative to all scored NYC routes">${g}</div>`:""}
+      </div>
+      ${r.awt!=null?`<div class="ybstat">
+        <div class="ybbig"><span class="n">${r.awt.toFixed(0)}</span><span class="u">min typical wait</span></div>
+        ${pct!=null?`<div class="ybpct">longer than <b>${pct}%</b> of NYC routes</div>`:""}
+      </div>`:""}
+      ${svBars}
       <p class="ybverdict">${verdict}</p>
       <div class="ybmeta">${thin?`<span class="samp thin">based on ${kfmt(r.n_headways)} arrivals — thinner sample, read as approximate</span>`:`based on <b>${kfmt(r.n_headways)}</b> recorded arrivals`}</div>
       ${tod}
