@@ -1,0 +1,31 @@
+# systemd unit for the busawful recorder.
+#
+# Install (Linux):
+#   sudo cp deploy/busawful-recorder.service /etc/systemd/system/
+#   # edit User/WorkingDirectory/ExecStart paths below to match your install
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable --now busawful-recorder
+#   journalctl -u busawful-recorder -f     # follow logs
+#
+# The recorder handles SIGTERM gracefully (flushes its buffer), so a normal
+# `systemctl stop` will not lose the in-memory snapshot.
+
+[Unit]
+Description=busawful — NYC bus GTFS-realtime recorder
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=busawful
+WorkingDirectory=/opt/busawful
+# Use the venv's python so dependencies resolve.
+ExecStart=/opt/busawful/.venv/bin/python -m busawful.recorder
+Restart=on-failure
+RestartSec=10
+# Give the graceful flush time to complete before SIGKILL.
+TimeoutStopSec=30
+KillSignal=SIGTERM
+
+[Install]
+WantedBy=multi-user.target

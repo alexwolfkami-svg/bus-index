@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  macOS launchd LaunchAgent for the busawful recorder.
+
+  Runs the recorder under `caffeinate -i` so the Mac won't idle-sleep it,
+  auto-starts at login, and restarts it if it ever exits. Survives closing
+  the terminal.
+
+  Install:
+    cp deploy/com.busawful.recorder.plist ~/Library/LaunchAgents/
+    launchctl load -w ~/Library/LaunchAgents/com.busawful.recorder.plist
+
+  Check it:
+    launchctl list | grep busawful          # shows PID + last exit code
+    tail -f ~/Projects/busawful/logs/recorder.log
+
+  Stop / uninstall:
+    launchctl unload -w ~/Library/LaunchAgents/com.busawful.recorder.plist
+
+  NOTE: paths below are hardcoded to this install. If you move the project,
+  update WorkingDirectory and the python path.
+-->
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.busawful.recorder</string>
+
+    <key>ProgramArguments</key>
+    <array>
+        <string>/usr/bin/caffeinate</string>
+        <string>-i</string>
+        <string>/Users/alexanderwolfowitz/Projects/busawful/.venv/bin/python</string>
+        <string>-m</string>
+        <string>busawful.recorder</string>
+    </array>
+
+    <key>WorkingDirectory</key>
+    <string>/Users/alexanderwolfowitz/Projects/busawful</string>
+
+    <!-- Start as soon as it's loaded / at login, and keep it alive. -->
+    <key>RunAtLoad</key>
+    <true/>
+    <key>KeepAlive</key>
+    <true/>
+
+    <!-- Don't hammer restarts if something is wrong. -->
+    <key>ThrottleInterval</key>
+    <integer>15</integer>
+
+    <!-- launchd's own capture (the app also writes logs/recorder.log). -->
+    <key>StandardOutPath</key>
+    <string>/Users/alexanderwolfowitz/Projects/busawful/logs/launchd.out.log</string>
+    <key>StandardErrorPath</key>
+    <string>/Users/alexanderwolfowitz/Projects/busawful/logs/launchd.err.log</string>
+</dict>
+</plist>

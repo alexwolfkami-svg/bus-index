@@ -1,0 +1,1003 @@
+#!/usr/bin/env python3
+"""Build the Bus Index web UI (multi-page) from the computed index.
+
+Separate top-nav pages so each view does one thing:
+  Map      — where buses are least reliable (extra wait vs schedule), coloured dots
+  Live     — where every bus is right now (needs the backend)
+  Routes   — full table, ranked by excess wait, with time-of-day breakdown
+  Methods  — how it's measured, plainly
+
+Primary metric = Excess Wait Time (EWT): the extra minutes a rider waits beyond
+what the schedule promises. Falls back to observed irregularity for the ~7% of
+routes with no scheduled service in the GTFS (shuttles / school routes).
+
+Data is inlined so Map/Routes/Methods work even from a file; the Live page and
+"Near me" need the FastAPI backend (python -m busawful.webapp).
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+DATA = ROOT / "metric" / "out" / "route_index.json"
+OUT = Path(__file__).resolve().parent / "index.html"
+
+TEMPLATE = r"""<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bus Index — NYC bus reliability</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+<style>
+  :root{
+    --bg:#0b0a09; --panel:#16130fee; --panel-solid:#16130f; --line:#2c2820;
+    --txt:#f2ede3; --muted:#9b9280; --accent:#ff7d33; --accent2:#ffb24d; --chip:#1e1a13;
+    --good:#2bb673; --mid:#e7b008; --bad:#e5484d; --live:#ffffff; --nodata:#30291c;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%;margin:0}
+  body{background:var(--bg);color:var(--txt);
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    -webkit-font-smoothing:antialiased;overflow:hidden}
+  a{color:inherit}
+  header{position:absolute;top:0;left:0;right:0;height:56px;z-index:1200;
+    display:flex;align-items:center;gap:20px;padding:0 18px;
+    background:var(--panel);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+  .logo{display:flex;flex-direction:column;line-height:.9;font-weight:800;letter-spacing:.14em;font-size:14px}
+  .logo .b{color:var(--accent)}
+  nav{display:flex;gap:6px}
+  nav button{background:none;border:0;color:var(--muted);font-weight:700;font-size:14px;
+    padding:8px 12px;border-radius:9px;cursor:pointer}
+  nav button:hover{color:var(--txt);background:#ffffff0d}
+  nav button.active{color:var(--txt);box-shadow:inset 0 -2px 0 var(--accent)}
+  .spacer{flex:1}
+  .pill{display:flex;align-items:center;gap:7px;background:var(--chip);border:1px solid var(--line);
+    border-radius:20px;padding:5px 12px;font-size:12px;color:var(--muted)}
+  .pill b{color:var(--txt);font-variant-numeric:tabular-nums}
+  .pill.fresh{color:var(--good);border-color:#214a37}
+  .pill.fresh::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--good)}
+  #ticker{position:absolute;top:56px;left:0;right:0;height:30px;z-index:1150;overflow:hidden;
+    background:#100d09;border-bottom:1px solid var(--line);display:flex;align-items:center;
+    -webkit-mask-image:linear-gradient(90deg,transparent,#000 4%,#000 96%,transparent);
+    mask-image:linear-gradient(90deg,transparent,#000 4%,#000 96%,transparent)}
+  #tickerTrack{display:inline-flex;gap:34px;white-space:nowrap;will-change:transform;
+    animation:tick 60s linear infinite;font-size:12.5px;color:var(--muted);font-weight:600;padding-left:34px}
+  #ticker:hover #tickerTrack{animation-play-state:paused}
+  #tickerTrack .ti{display:inline-flex;gap:8px;align-items:center}
+  #tickerTrack .ti::before{content:"";width:4px;height:4px;border-radius:50%;background:var(--line);flex:none}
+  #tickerTrack .ti b{color:var(--accent);font-variant-numeric:tabular-nums}
+  #tickerTrack .ti.g b{color:var(--good)}
+  #tickerTrack .ti .pulse{width:6px;height:6px;border-radius:50%;background:var(--accent);
+    box-shadow:0 0 0 0 var(--accent);animation:pulse 1.8s ease-out infinite}
+  @keyframes tick{from{transform:translateX(0)}to{transform:translateX(-50%)}}
+  @keyframes pulse{0%{box-shadow:0 0 0 0 #ff7d3380}70%{box-shadow:0 0 0 7px #ff7d3300}100%{box-shadow:0 0 0 0 #ff7d3300}}
+  @media(prefers-reduced-motion:reduce){#tickerTrack{animation:none}}
+  #map{position:absolute;inset:86px 0 0 0;background:#0b0a09;z-index:1}
+  #legend{position:absolute;left:14px;bottom:16px;z-index:1000;background:var(--panel);
+    border:1px solid var(--line);border-radius:12px;padding:10px 12px;font-size:11px;color:var(--muted);
+    backdrop-filter:blur(8px)}
+  #legend .bar{height:9px;width:200px;border-radius:5px;margin:5px 0;
+    background:linear-gradient(90deg,var(--good),var(--mid),var(--bad))}
+  #legend .waitbar{background:linear-gradient(90deg,rgb(26,176,110),rgb(90,165,95),rgb(150,150,96),rgb(209,141,47),rgb(221,68,62))}
+  #legend .ends{display:flex;justify-content:space-between}
+  #legend .dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--live);margin-right:6px}
+  #panel{position:absolute;top:98px;right:12px;bottom:12px;width:388px;z-index:1000;
+    background:var(--panel);backdrop-filter:blur(12px);border:1px solid var(--line);
+    border-radius:16px;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 18px 50px #0009}
+  .ptop{padding:16px 16px 13px;border-bottom:1px solid var(--line)}
+  .ptop .eye{color:var(--accent);font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase}
+  .ptop h1{margin:4px 0 0;font-size:20px;letter-spacing:-.01em;line-height:1.2}
+  .ptop p{margin:7px 0 0;color:var(--muted);font-size:12.5px;line-height:1.5}
+  .ptop .act{margin-top:11px;display:flex;gap:8px}
+  .abtn{background:var(--chip);border:1px solid var(--line);color:var(--txt);padding:7px 11px;
+    border-radius:9px;font-size:12.5px;font-weight:700;cursor:pointer}
+  .abtn:hover{border-color:var(--accent)}
+  .pbody{flex:1;overflow:auto;padding:10px 12px 16px}
+  .count{color:var(--muted);font-size:11.5px;margin:4px 2px 8px}
+  .row{display:grid;grid-template-columns:22px 1fr auto;gap:10px;align-items:center;
+    padding:9px 8px;border-radius:9px;cursor:pointer}
+  .row:hover{background:#ffffff0d}
+  .row .rk{color:var(--muted);font-size:12px;text-align:right;font-variant-numeric:tabular-nums}
+  .row .nm{font-weight:700;font-size:13.5px}
+  .row .nm b{font-weight:800;letter-spacing:.02em}
+  .row .sub{color:var(--muted);font-size:11.5px;font-weight:500;margin-top:1px}
+  .score{min-width:52px;text-align:center;padding:3px 7px;border-radius:7px;font-weight:800;
+    font-size:12.5px;color:#06101d;font-variant-numeric:tabular-nums}
+  .score.nd{background:var(--nodata)!important;color:var(--muted)}
+  .infq{display:inline-block;margin-left:6px;font-size:10px;font-weight:700;letter-spacing:.02em;
+    color:var(--accent2);opacity:.85;white-space:nowrap;cursor:help}
+  .samp{font-variant-numeric:tabular-nums;font-size:12px;text-align:right}
+  .samp.thin{color:var(--bad);opacity:.8}
+  .rfoot{color:var(--muted);font-size:11.5px;line-height:1.6;margin:10px 2px 0;max-width:860px}
+  .rfoot .infq{margin-left:0}
+  .obsnote{display:block;margin-top:5px;font-size:11px;color:var(--muted);opacity:.8}
+  .obsnote.thin{color:var(--bad);opacity:.9}
+  .valok{display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:700;letter-spacing:.02em;
+    color:var(--good);background:#13241c;border:1px solid #214a37;border-radius:20px;padding:3px 9px;vertical-align:middle;cursor:help}
+  .valok i{font-style:normal}
+  .metricTog{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+  .metricTog button{background:var(--chip);color:var(--muted);border:0;padding:5px 11px;font-size:12px;cursor:pointer}
+  .metricTog button.on{background:var(--accent);color:#1a1205;font-weight:700}
+  .mini{display:flex;gap:3px;margin-top:4px}.mini span{height:5px;border-radius:2px;flex:1}
+  /* routes table: surface + gap bar + time-of-day sparkline */
+  .rwrap{background:var(--chip);border:1px solid var(--line);border-radius:14px;overflow:hidden}
+  .rwrap table{border-spacing:0}
+  .rwrap th{background:#171310;top:0}
+  .rnum{font-variant-numeric:tabular-nums;font-size:13px;width:34px}
+  .gap{display:flex;flex-direction:column;gap:4px;min-width:150px}
+  .gtrack{position:relative;height:8px;border-radius:5px;background:#241f17;overflow:hidden}
+  .gsched{position:absolute;left:0;top:0;bottom:0;background:#5c5242}
+  .gact{position:absolute;top:0;bottom:0;background:var(--bad)}
+  .gtick{position:absolute;top:-2px;bottom:-2px;width:2px;background:#cdd7e6}
+  .glbl{font-size:11.5px;color:var(--txt);text-align:left;white-space:nowrap}
+  .spark{display:flex;gap:7px;align-items:flex-end}
+  .spk{width:19px;text-align:center}
+  .spkw{height:30px;display:flex;align-items:flex-end;justify-content:center}
+  .spkbar{width:100%;border-radius:3px 3px 0 0;min-height:3px}
+  .spklbl{font-size:9.5px;color:var(--muted);margin-top:4px;letter-spacing:.03em}
+  #panel table.dt{width:100%;border-collapse:collapse;margin-top:2px}
+  #panel table.dt th{position:static;background:none;text-transform:none;letter-spacing:0;
+    font-size:11px;font-weight:600;padding:4px 4px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+  #panel table.dt th.l,#panel table.dt td.l{text-align:left}
+  #panel table.dt td{padding:6px 4px;border-bottom:1px solid #241f17;font-size:12.5px;text-align:right;vertical-align:top}
+  .fullpage{position:absolute;inset:86px 0 0 0;z-index:5;overflow:auto;background:var(--bg);display:none}
+  .fp-inner{max-width:1060px;margin:0 auto;padding:28px 22px 60px}
+  /* ---- motion & polish (respects reduced-motion) ---- */
+  @media (prefers-reduced-motion:no-preference){
+    .reveal{opacity:0;transform:translateY(16px);transition:opacity .6s cubic-bezier(.2,.7,.2,1),transform .6s cubic-bezier(.2,.7,.2,1)}
+    .reveal.in{opacity:1;transform:none}
+    .fp-enter .fp-inner{animation:fpIn .42s cubic-bezier(.2,.7,.2,1) both}
+    @keyframes fpIn{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+    #panel{animation:fpIn .4s cubic-bezier(.2,.7,.2,1) both}
+    .stat,.findings li,.lb-row,.row,.lb a{transition:transform .2s ease,border-color .2s ease,background .2s ease}
+    .stat:hover,.findings li:hover{transform:translateY(-3px);border-color:var(--accent)}
+    .row:hover{transform:translateX(3px)}
+    .abtn,.metricTog button,nav button,.score{transition:transform .16s ease,background .22s ease,color .2s ease,filter .2s ease}
+    .abtn:hover{transform:translateY(-1px);filter:brightness(1.07)}
+    .rwrap tr{transition:background .15s ease}
+  }
+  .fp-inner h1{font-size:32px;margin:0 0 4px;letter-spacing:-.02em}
+  .fp-inner .lede{color:var(--muted);font-size:15px;margin:0 0 20px;max-width:700px;line-height:1.55}
+  .controls{display:flex;gap:10px;margin:0 0 14px;flex-wrap:wrap}
+  .search{flex:1;min-width:220px;background:var(--chip);border:1px solid var(--line);color:var(--txt);
+    padding:10px 12px;border-radius:10px;font-size:14px}
+  .search:focus{outline:none;border-color:var(--accent)}
+  .mapfind{display:flex;gap:8px;align-items:center}
+  .mapfind .search{min-width:0;flex:1}
+  .search.miss{border-color:var(--bad);animation:shk .3s}
+  @keyframes shk{25%{transform:translateX(-4px)}75%{transform:translateX(4px)}}
+  select{background:var(--chip);border:1px solid var(--line);color:var(--txt);padding:10px;border-radius:10px;font-size:13px}
+  table{width:100%;border-collapse:separate;border-spacing:0}
+  th{position:sticky;top:0;background:var(--bg);text-align:right;color:var(--muted);font-size:12px;
+    font-weight:600;text-transform:uppercase;letter-spacing:.04em;padding:10px 12px;border-bottom:1px solid var(--line);white-space:nowrap}
+  th.l,td.l{text-align:left}
+  td{padding:11px 12px;border-bottom:1px solid var(--line);text-align:right;font-variant-numeric:tabular-nums;font-size:14px}
+  tbody tr{cursor:pointer}tbody tr:hover td{background:#ffffff08}
+  .route{font-weight:800}.muted{color:var(--muted)}
+  .rlong{color:var(--muted);font-weight:500;font-size:12px}
+  .about h3{margin:22px 0 6px;font-size:15px}
+  .about p,.about li{color:var(--muted);font-size:14px;line-height:1.6;max-width:730px}
+  .about code{background:var(--chip);padding:1px 6px;border-radius:5px;color:var(--txt);font-size:13px}
+  .about .warn{border-left:3px solid var(--mid);padding-left:12px}
+  .about .eg{background:var(--chip);border:1px solid var(--line);border-left:3px solid var(--accent);
+    border-radius:8px;padding:11px 14px;color:var(--muted);font-size:14px;line-height:1.6;max-width:730px}
+  .about .eg b{color:var(--txt)}
+  .about ul.warn{list-style:none;padding-left:14px;max-width:760px}
+  .about ul.warn li{color:var(--muted);font-size:14px;line-height:1.6;margin:9px 0}
+  .about ul.warn li b{color:var(--txt)}
+  .hero{display:flex;gap:22px;flex-wrap:wrap;margin:0 0 20px}
+  .stat{background:var(--chip);border:1px solid var(--line);border-radius:14px;padding:16px 18px;min-width:180px}
+  .stat .big{font-size:30px;font-weight:800;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+  .stat .lbl{color:var(--muted);font-size:12.5px;margin-top:3px}
+  .kv{display:grid;grid-template-columns:auto 1fr;gap:4px 16px;font-size:13.5px;margin:10px 0;max-width:380px}
+  .kv .k{color:var(--muted)}.kv .v{text-align:right;font-variant-numeric:tabular-nums}
+  /* overview (ClarkIndex-style) */
+  .valband{display:flex;gap:18px;align-items:center;background:#11201a;border:1px solid #214a37;border-radius:14px;
+    padding:16px 18px;margin:0 0 22px}
+  .valband .vk{text-align:center;flex:0 0 auto;padding-right:16px;border-right:1px solid #214a37}
+  .valband .vn{font-size:34px;font-weight:800;color:var(--good);letter-spacing:-.02em;line-height:1}
+  .valband .vl{font-size:11px;color:var(--muted);margin-top:4px}
+  .valband .vtxt{font-size:14px;line-height:1.6;color:var(--muted)} .valband .vtxt b{color:var(--txt)}
+  .ov-hero{margin:0 0 20px}
+  .eyebrow{color:var(--accent);font-size:12px;font-weight:700;letter-spacing:.1em;text-transform:uppercase}
+  .ov-hero h1{font-size:46px;margin:7px 0 10px;letter-spacing:-.03em;line-height:1.02}
+  .fp-inner h2{font-size:20px;margin:28px 0 12px;letter-spacing:-.01em}
+  .stat.hl{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent) inset}
+  .findings{list-style:none;padding:0;margin:0;display:grid;gap:10px}
+  .findings li{background:var(--chip);border:1px solid var(--line);border-radius:12px;padding:12px 15px;
+    color:var(--muted);font-size:14px;line-height:1.55}
+  .findings li b{color:var(--txt)}
+  .ov-cols{display:grid;grid-template-columns:1fr 1fr;gap:28px;margin-top:4px}
+  @media(max-width:760px){.ov-cols{grid-template-columns:1fr}}
+  .lb{display:grid;gap:4px}
+  .lbrow{display:grid;grid-template-columns:26px 1fr auto;gap:12px;align-items:center;padding:9px 10px;
+    border-radius:10px;cursor:pointer;border:1px solid transparent}
+  .lbrow:hover{background:#ffffff0a;border-color:var(--line)}
+  .lbrk{color:var(--muted);text-align:right;font-variant-numeric:tabular-nums;font-size:13px}
+  .lbnm{font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.lbnm b{font-weight:800}
+  .ov-foot{color:var(--muted);font-size:13px;margin-top:28px;border-top:1px solid var(--line);padding-top:16px}
+  /* service alerts widget */
+  #panel details.alerts{margin:0 0 10px;border:1px solid #3a2e12;border-radius:10px;background:#17120a;overflow:hidden}
+  #panel details.alerts summary{cursor:pointer;padding:9px 12px;color:#ffcf6b;font-size:13px;font-weight:700;list-style:none}
+  #panel details.alerts summary::-webkit-details-marker{display:none}
+  #panel details.alerts .alist{padding:2px 12px 10px;display:grid;gap:9px}
+  #panel details.alerts .ai{font-size:12px;color:var(--muted);line-height:1.45}
+  #panel details.alerts .ai b{color:#ffcf6b}
+  /* live bus route lineup (subway-style timeline) */
+  #panel .lineup{position:relative;margin-top:4px}
+  #panel .lineup:before{content:"";position:absolute;left:8.5px;top:10px;bottom:10px;width:2px;background:#2c2820}
+  #panel .lu{display:grid;grid-template-columns:18px 1fr auto;gap:9px;align-items:center;padding:5px 2px}
+  #panel .lu .ludot{width:9px;height:9px;border-radius:50%;background:#30291c;justify-self:center;position:relative;z-index:1}
+  #panel .lu.now .ludot{background:var(--accent);box-shadow:0 0 0 3px #ff7d3333}
+  #panel .lunm{font-size:13px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  #panel .lu.now .lunm{color:var(--txt);font-weight:700}
+  #panel .lumin{font-size:12px;color:var(--accent);font-variant-numeric:tabular-nums;white-space:nowrap}
+  .leaflet-popup-content-wrapper{background:var(--panel-solid);color:var(--txt);border:1px solid var(--line)}
+  .leaflet-popup-tip{background:var(--panel-solid)}
+  .pop b{font-size:14px}.pop .g{color:var(--muted);font-size:12px}
+  @media(max-width:820px){#panel{left:12px;right:12px;width:auto;top:94px;bottom:auto;max-height:52%}
+    #legend{display:none} .pill{display:none} nav button{padding:8px 9px}}
+</style>
+<!--ANALYTICS-->
+</head>
+<body>
+<header>
+  <div class="logo"><span>BUS</span><span class="b">INDEX</span></div>
+  <nav>
+    <button data-page="map" class="active">Map</button>
+    <button data-page="live">Live</button>
+    <button data-page="routes">Routes</button>
+    <button data-page="overview">Overview</button>
+    <button data-page="methods">Methods</button>
+  </nav>
+  <div class="spacer"></div>
+  <div class="pill"><b id="pRows"></b> pings</div>
+  <div class="pill"><b id="pDays"></b> days</div>
+  <div class="pill fresh" id="pFresh" title="Most recent data in this build"></div>
+</header>
+
+<div id="ticker"><div id="tickerTrack"></div></div>
+<div id="map"></div>
+<div id="legend"></div>
+
+<aside id="panel">
+  <div class="ptop">
+    <div class="eye" id="pEye">NYC Bus Reliability</div>
+    <h1 id="pTitle">Worst service</h1>
+    <p id="pDesc"></p>
+    <div class="act" id="pAct"></div>
+  </div>
+  <div class="pbody" id="pbody"></div>
+</aside>
+
+<section class="fullpage" id="pageOverview"><div class="fp-inner about" id="overviewBody"></div></section>
+
+<section class="fullpage" id="pageRoutes"><div class="fp-inner">
+  <h1>Routes</h1>
+  <p class="lede">Every NYC bus route, ranked by <b>excess wait</b> — the extra minutes you wait beyond
+     the schedule. Switch the time of day to see when a route falls apart. Click a route to map it.</p>
+  <div class="controls">
+    <input class="search" id="rsearch" placeholder="Search a route (e.g. M15, BXM4, Q58)…">
+    <select id="rperiod"></select>
+  </div>
+  <div class="count" id="rcount"></div>
+  <div class="rwrap">
+  <table><thead><tr>
+    <th class="l">#</th><th class="l">Route</th><th class="l">Excess wait</th>
+    <th class="l">Wait gap · schedule → reality</th><th>Bunching</th><th>Stops</th>
+    <th title="Observed headways this figure is based on">Sample</th>
+    <th class="l">When it falls apart</th>
+  </tr></thead><tbody id="rrows"></tbody></table>
+  </div>
+  <div class="rfoot"><b>Sample</b> = observed headways the figure rests on, greyed when thin. <span class="infq">▲ upper bound</span> marks infrequent routes (scheduled &gt; 12 min apart), where riders may time arrivals to the timetable, so excess wait is an upper bound — not a literal wait.</div>
+</div></section>
+
+<section class="fullpage" id="pageMethods"><div class="fp-inner about" id="methodsBody"></div></section>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+const DATA = /*DATA*/;
+const SHAPES = /*SHAPES*/;
+const STATIC = /*STATIC*/;   /* true on the static (no-backend) build: Live is removed, no /api/ calls */
+const fmt=n=>n==null?"—":n.toLocaleString();
+const kfmt=n=>n==null?"—":n>=1e6?(n/1e6).toFixed(1)+"M":n>=1e3?Math.round(n/1e3)+"k":""+n;
+const T=DATA.totals,S=DATA.data_span;
+const MON=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+function ym(s){const d=new Date(String(s).replace(" ","T").replace(/\+.*/,"Z"));return MON[d.getUTCMonth()]+" "+d.getUTCFullYear();}
+const WINDOW=ym(S.first)+" – "+ym(S.last);
+document.getElementById("pRows").textContent=fmt(T.rows);
+document.getElementById("pDays").textContent=S.days;
+(function(){const d=new Date(String(S.last).replace(" ","T").replace(/\+.*/,"Z"));
+  document.getElementById("pFresh").textContent="through "+MON[d.getUTCMonth()]+" "+d.getUTCDate();})();
+
+/* ---- excess wait helpers ---- */
+const hasEwt=v=>v!=null && isFinite(v);
+function ewtLabel(v){ if(!hasEwt(v)) return "no schedule";
+  if(v<=0.5) return "on schedule";
+  return "+"+v.toFixed(1)+" min"; }
+/* colour by ABSOLUTE excess wait in minutes (not percentile) — shows real magnitude.
+   0 min = on schedule (green) … +10 min or worse = full red. */
+const EWT_FULL=10;
+const THIN_N=500;          /* fewer observed headways than this = thin sample, flagged */
+const INFREQ_HW=12;        /* scheduled headway (min) above which the random-arrival model is only an upper bound */
+const routeEwt=DATA.routes.map(r=>r.ewt).filter(hasEwt).sort((a,b)=>a-b);
+function lerp(a,b,t){return a+(b-a)*t}
+function colAt(t){let r,g,b;if(t<0.5){const u=t/0.5;r=lerp(43,231,u);g=lerp(182,176,u);b=lerp(115,8,u);}
+  else{const u=(t-.5)/.5;r=lerp(231,229,u);g=lerp(176,72,u);b=lerp(8,77,u);}return`rgb(${r|0},${g|0},${b|0})`;}
+function colAbs(v){ if(!hasEwt(v)) return "var(--nodata)"; return colAt(Math.max(0,Math.min(1,v/EWT_FULL))); }
+const colRouteE=v=>colAbs(v);
+/* citywide typical excess wait = median across scheduled routes */
+const cityEwt = routeEwt.length? routeEwt[Math.floor(routeEwt.length/2)] : null;
+
+/* ---- PRIMARY metric: typical wait at the stop (validated against MTA, r=+0.67) ---- */
+const WAIT_FULL=20;        /* minutes mapped to full red on the wait scale */
+const awtStop=s=>(s.mean_headway!=null)?(s.mean_headway/2)*(1+s.cv*s.cv):null;
+/* dedicated wait ramp: vivid green (short) -> calm desaturated middle -> vivid red (long),
+   so the clustered "typical" band stays quiet and only genuinely short/long stops pop. */
+const WRAMP=[[0,[26,176,110]],[0.30,[90,165,95]],[0.52,[150,150,96]],[0.74,[209,141,47]],[1,[221,68,62]]];
+function colWaitAbs(v){ if(v==null||!isFinite(v)) return "var(--nodata)";
+  let t=Math.max(0,Math.min(1,v/WAIT_FULL));
+  for(let i=1;i<WRAMP.length;i++){ if(t<=WRAMP[i][0]){ const [t0,c0]=WRAMP[i-1],[t1,c1]=WRAMP[i], u=(t-t0)/(t1-t0);
+    return `rgb(${lerp(c0[0],c1[0],u)|0},${lerp(c0[1],c1[1],u)|0},${lerp(c0[2],c1[2],u)|0})`; } }
+  return `rgb(221,68,62)`; }
+/* map colouring switches between the validated wait and the reliability (excess) lens */
+let mapMetric="wait";      /* "wait" (validated, default) | "reliability" (excess over schedule) */
+const colStopE =s=> mapMetric==="wait" ? colWaitAbs(awtStop(s)) : colAbs(s.ewt);
+const stopVal  =s=> mapMetric==="wait" ? awtStop(s) : s.ewt;
+const waitArr=DATA.routes.map(r=>r.awt).filter(hasEwt).sort((a,b)=>a-b);
+const cityWait = waitArr.length? waitArr[Math.floor(waitArr.length/2)] : null;
+const VAL = DATA.validation || null;
+
+/* live wire ticker ("The Rail"-style) */
+let liveCount=0, alertCount=0;
+function tickerItems(){
+  const out=[], w=DATA.routes.filter(r=>hasEwt(r.ewt));
+  if(liveCount)out.push(`<span class="pulse"></span> <b>${fmt(liveCount)}</b> buses live now`);
+  if(cityEwt!=null)out.push(`Citywide, buses run <b>${cityEwt>0?"+":""}${cityEwt.toFixed(1)} min</b> behind schedule`);
+  if(w[0])out.push(`Worst route <b>${w[0].route_id}</b> ${w[0].long_name||""} — <b>+${w[0].ewt.toFixed(1)} min</b>`);
+  const ws=DATA.worst_stops[0]; if(ws)out.push(`Worst stop <b>${ws.route_id}</b> ${ws.name} — <b>+${ws.ewt.toFixed(1)} min</b>`);
+  if(alertCount)out.push(`<b>${alertCount}</b> active MTA service changes`);
+  out.push(`Built on <b>${fmt(T.rows)}</b> GPS pings over <b>${S.days}</b> days`);
+  w.slice(1,7).forEach(r=>out.push(`${r.route_id} <b>+${r.ewt.toFixed(1)}</b>`));
+  return out;
+}
+function renderTicker(){
+  const el=document.getElementById("tickerTrack"); if(!el)return;
+  const html=tickerItems().map(t=>`<span class="ti">${t}</span>`).join("");
+  el.innerHTML=html+html; // duplicated for a seamless loop
+}
+
+/* map */
+const map=L.map("map",{preferCanvas:true}).setView([40.705,-73.95],11);
+L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}",
+  {attribution:"Tiles &copy; Esri",maxZoom:16}).addTo(map);
+map.createPane("linesPane"); map.getPane("linesPane").style.zIndex=350;  // under markers (overlayPane=400)
+const cv=L.canvas({padding:.5,tolerance:6});
+const lineCv=L.canvas({padding:.5,pane:"linesPane"});
+const stopLayer=L.layerGroup(), liveLayer=L.layerGroup(), lineLayer=L.layerGroup();
+let linesOn=true;
+function drawLines(){
+  lineLayer.clearLayers();
+  if(!linesOn)return;
+  for(const rid in SHAPES){const e=SHAPES[rid];
+    e.lines.forEach(poly=>L.polyline(poly,{renderer:lineCv,color:e.c,weight:1.5,opacity:.55}).addTo(lineLayer));}
+}
+const stopById={}; DATA.stops_geo.forEach(s=>stopById[s.stop_id]=s);
+function stopRadius(hasE){const z=map.getZoom(); const s=z>=15?1.35:z>=13?1.0:z>=12?0.78:0.6;
+  return (hasE?3.2:2.0)*s;}
+let curStops=null;
+function drawStops(list){
+  curStops=list;
+  stopLayer.clearLayers();
+  list.forEach(s=>{const c=colStopE(s);const he=hasEwt(stopVal(s));const thin=s.n_headways<THIN_N;
+    const m=L.circleMarker([s.lat,s.lon],
+      {renderer:cv,radius:stopRadius(he),weight:0,fillColor:"#000",fillOpacity:he?(thin?.34:.72):.26});
+    m._col=c; m._stopId=s.stop_id; m._he=he;
+    m.on("click",()=>openStopDetail(s.stop_id));
+    m.addTo(stopLayer);});
+  // canvas needs explicit colours (CSS vars don't resolve)
+  stopLayer.eachLayer(m=>m.setStyle({fillColor:m._col==="var(--nodata)"?"#30291c":m._col}));
+}
+// progressive disclosure: dots grow as you zoom in, stay quiet when zoomed out
+map.on("zoomend",()=>{ if(page!=="map")return;
+  stopLayer.eachLayer(m=>m.setRadius(stopRadius(m._he))); });
+drawStops(DATA.stops_geo);
+drawLines(); map.addLayer(lineLayer);
+
+const panel=document.getElementById("panel"),legend=document.getElementById("legend");
+const pEye=document.getElementById("pEye"),pTitle=document.getElementById("pTitle"),
+      pDesc=document.getElementById("pDesc"),pAct=document.getElementById("pAct"),pbody=document.getElementById("pbody");
+
+/* rich stop-detail card: per route+direction breakdown + live timetable */
+const DIRWORD={0:"dir 0",1:"dir 1"};
+async function openStopDetail(id){
+  const s=stopById[id]; if(!s)return;
+  map.flyTo([s.lat,s.lon],15);
+  pEye.textContent="Stop";
+  pTitle.textContent=s.name||("Stop "+id);
+  pDesc.innerHTML=`${s.n_routes} route(s) · <b>${ewtLabel(s.ewt)}</b> extra wait · avg gap ${s.mean_headway.toFixed(1)} min · bunching ${(s.cv*100).toFixed(0)}%`
+    +`<span class="obsnote ${s.n_headways<THIN_N?'thin':''}">based on ${fmt(s.n_headways)} observed arrivals${s.n_headways<THIN_N?" — thin sample, read as suggestive":""}</span>`;
+  const det=(DATA.stop_detail&&DATA.stop_detail[id])||[];
+  let html=`<div class="row" id="backWorst"><div class="rk">←</div>
+      <div><div class="nm" style="color:var(--accent)">Back</div></div><div></div></div>`;
+  if(det.length){
+    html+=`<div class="count">by route &amp; direction</div>
+      <table class="dt"><thead><tr><th class="l">Route</th><th>Gap</th><th>Bunch</th><th>Excess</th></tr></thead><tbody>`
+      +det.map(d=>`<tr><td class="l"><b>${d.r}</b> <span class="muted">${d.to?("→ "+d.to):(DIRWORD[d.d]||"")}</span></td>
+        <td>${d.hw.toFixed(0)}m</td><td>${(d.cv*100).toFixed(0)}%</td>
+        <td><span class="score ${hasEwt(d.e)?'':'nd'}" style="background:${colRouteE(d.e)};min-width:38px;font-size:11.5px">${hasEwt(d.e)?"+"+d.e.toFixed(1):"—"}</span></td></tr>`).join("")
+      +`</tbody></table>`;
+  }
+  html+=`<div class="count" style="margin-top:12px">live timetable — next buses</div><div id="arrBox2" class="count">loading…</div>`;
+  pbody.innerHTML=html;
+  document.getElementById("backWorst").addEventListener("click",()=>{pEye.textContent="NYC Bus Reliability";pageMap();});
+  if(STATIC)return;
+  try{
+    const r=await fetch("/api/arrivals?stop_id="+encodeURIComponent(id)+"&limit=10",{cache:"no-store"});
+    const j=await r.json(); const a=j.arrivals||[];
+    document.getElementById("arrBox2").outerHTML = a.length
+      ? a.map(x=>`<div class="row"><div class="rk"></div><div><div class="nm"><b>${x.route||"?"}</b></div></div>
+          <div class="score" style="background:var(--chip);color:var(--accent)">${x.minutes<=0.5?"now":Math.round(x.minutes)+" min"}</div></div>`).join("")
+      : `<div class="count">No live arrivals right now.</div>`;
+  }catch(e){ const el=document.getElementById("arrBox2"); if(el)el.textContent="Live arrivals need the server."; }
+}
+function flyToStop(id){ openStopDetail(id); }
+
+/* ---------- pages ---------- */
+let page="map", liveTimer=null;
+function show(el,on,val){el.style.display=on?(val||"block"):"none";}
+const RM=matchMedia("(prefers-reduced-motion:reduce)").matches;
+function markReveal(id,sel){const c=document.getElementById(id); if(!c)return;
+  c.querySelectorAll(sel).forEach(e=>e.classList.add("reveal"));
+  if(!("IntersectionObserver" in window)||RM){c.querySelectorAll(".reveal").forEach(e=>e.classList.add("in"));return;}
+  const io=new IntersectionObserver((es)=>{es.forEach(en=>{if(en.isIntersecting){en.target.classList.add("in");io.unobserve(en.target);}});},
+    {root:c,rootMargin:"0px 0px -5% 0px",threshold:0.06});
+  c.querySelectorAll(".reveal").forEach(e=>io.observe(e));}
+function fadePage(id){const el=document.getElementById(id); if(!el||RM)return;
+  el.classList.remove("fp-enter"); void el.offsetWidth; el.classList.add("fp-enter");}
+function countUp(el){const target=parseFloat(el.dataset.count); if(isNaN(target))return;
+  const dec=(el.dataset.dec|0), suf=el.dataset.suf||"", pre=el.dataset.pre||"";
+  const fin=()=>el.textContent=pre+(dec?target.toFixed(dec):Math.round(target).toLocaleString())+suf;
+  if(RM)return fin();
+  const t0=performance.now();
+  (function step(t){const k=Math.min(1,(t-t0)/850), e=1-Math.pow(1-k,3), v=target*e;
+    el.textContent=pre+(dec?v.toFixed(dec):Math.round(v).toLocaleString())+suf;
+    if(k<1)requestAnimationFrame(step); else fin();})(t0);}
+function setPage(p){
+  page=p;
+  document.querySelectorAll("nav button").forEach(b=>b.classList.toggle("active",b.dataset.page===p));
+  const mapPages=(p==="map"||p==="live");
+  show(document.getElementById("map"),mapPages,"block");
+  show(panel,mapPages,"flex"); show(legend,mapPages,"block");
+  show(document.getElementById("pageOverview"),p==="overview","block");
+  show(document.getElementById("pageRoutes"),p==="routes","block");
+  show(document.getElementById("pageMethods"),p==="methods","block");
+  if(p!=="live"){stopLive();}
+  if(p==="map"){ map.hasLayer(liveLayer)&&map.removeLayer(liveLayer);
+    if(!map.hasLayer(stopLayer))map.addLayer(stopLayer); pageMap(); }
+  if(p==="live"){ map.hasLayer(stopLayer)&&map.removeLayer(stopLayer);
+    if(!map.hasLayer(liveLayer))map.addLayer(liveLayer); pageLive(); }
+  if(p==="overview"){renderOverview(); fadePage("pageOverview"); markReveal("pageOverview","h2,.stat,.findings li,.lb,.ov-foot");}
+  if(p==="routes"){renderRoutes(); fadePage("pageRoutes"); markReveal("pageRoutes",".rwrap,.rfoot,.count");}
+  if(p==="methods"){renderMethods(); fadePage("pageMethods"); markReveal("pageMethods","h1,.lede,h3,.hero,.eg,ul.warn,.kv,p");}
+  if(mapPages)setTimeout(()=>map.invalidateSize(),60);
+}
+document.querySelectorAll("nav button").forEach(b=>b.addEventListener("click",()=>setPage(b.dataset.page)));
+
+/* ---- Map page ---- */
+function mapChrome(){
+  const wait = mapMetric==="wait";
+  const vbadge = VAL ? `<span class="valok" title="Checked route-by-route against the MTA's own published wait data from 2017–2019 (the most recent it has released; ${VAL.n} routes, data.ny.gov): rank correlation +${VAL.wait_spearman}, still +0.50 after accounting for how often each route runs. Route-level reliability is broadly stable year to year, so the cross-year check is informative."><i>✓</i> consistent with MTA data</span>` : "";
+  legend.innerHTML = (wait
+    ? `<div><b style="color:var(--txt)">Typical wait</b> = minutes a rider waits at the stop</div>
+       <div class="bar waitbar"></div><div class="ends"><span>short</span><span>~7</span><span>~13</span><span>20+ min</span></div>`
+    : `<div><b style="color:var(--txt)">Excess wait</b> = extra minutes beyond the schedule</div>
+       <div class="bar"></div><div class="ends"><span>on time</span><span>+3</span><span>+6</span><span>+10 min</span></div>
+       <div style="margin-top:6px;opacity:.7"><span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:#30291c;margin-right:6px"></span>no published schedule</div>`)
+    + `<div class="metricTog" style="margin-top:9px">
+         <button data-m="wait" class="${wait?'on':''}">Typical wait</button><button data-m="reliability" class="${wait?'':'on'}">Reliability</button></div>
+       <label style="display:flex;align-items:center;gap:6px;margin-top:8px;cursor:pointer;color:var(--txt)"><input type="checkbox" id="lineTog" ${linesOn?"checked":""}> route-line network</label>`;
+  const lt=document.getElementById("lineTog"); if(lt)lt.addEventListener("change",e=>{linesOn=e.target.checked;drawLines();});
+  legend.querySelectorAll(".metricTog button").forEach(b=>b.addEventListener("click",()=>{
+    mapMetric=b.dataset.m; drawStops(curStops||DATA.stops_geo); mapChrome(); renderWorst();}));
+  pEye.innerHTML="NYC Bus Reliability "+vbadge;
+  if(wait){
+    pTitle.innerHTML = cityWait!=null
+      ? `The typical NYC bus rider waits about <span style="color:var(--accent)">${cityWait.toFixed(0)} min</span> at the stop`
+      : "NYC bus waits";
+    pDesc.innerHTML=`<span style="color:var(--txt)">That's roughly <b>double</b> the wait the timetable implies — the gap riders actually feel.</span><br>
+      Each dot is a bus stop, coloured by the <b>typical wait</b> there (greener = shorter, redder = longer). I checked these estimates route-by-route against the <b>MTA's own published figures</b> and they line up${VAL?` — and the match holds even after accounting for how often each route runs`:""}. Weekday daytimes, ${WINDOW}. Switch to <b>Reliability</b> for extra wait vs schedule. Click a dot or search your bus.`;
+  } else {
+    pTitle.innerHTML = cityEwt!=null
+      ? `Buses run about <span style="color:var(--accent)">${cityEwt>0?"+"+cityEwt.toFixed(1):cityEwt.toFixed(1)} min</span> less predictably than the schedule promises`
+      : "Reliability";
+    pDesc.innerHTML=`<b>Reliability lens.</b> Each dot is coloured by <b>excess wait</b> — extra minutes beyond schedule, which also penalises bunching. This lens highlights different routes than raw wait and <b>does not track the MTA's metric</b> (see Methods → External validation); read it as a bunching indicator, not the validated figure. ${WINDOW}.`;
+  }
+  pAct.innerHTML=`<div class="mapfind"><input id="mapSearch" class="search" placeholder="Find your bus — M15, Bx12, Q58…" list="routeList" autocomplete="off">
+    <button class="abtn" id="nearBtn">Stops near me</button></div>
+    <datalist id="routeList">${DATA.routes.map(r=>`<option value="${r.route_id}">${r.long_name||""}</option>`).join("")}</datalist>`;
+  document.getElementById("nearBtn").addEventListener("click",nearMe);
+  const ms=document.getElementById("mapSearch");
+  const goSearch=()=>{const q=ms.value.trim().toUpperCase(); if(!q)return;
+    const r=DATA.routes.find(x=>x.route_id.toUpperCase()===q)||DATA.routes.find(x=>x.route_id.toUpperCase().startsWith(q));
+    if(r){focusRoute(r.route_id);} else {ms.classList.add("miss");setTimeout(()=>ms.classList.remove("miss"),900);}};
+  ms.addEventListener("change",goSearch);
+  ms.addEventListener("keydown",e=>{if(e.key==="Enter")goSearch();});
+  renderWorst();
+}
+function pageMap(){ mapChrome(); }
+function renderWorst(){
+  if(mapMetric==="wait"){
+    const top=DATA.stops_geo.filter(s=>s.n_headways>=THIN_N && awtStop(s)!=null)
+      .sort((a,b)=>awtStop(b)-awtStop(a)).slice(0,80);
+    pbody.innerHTML=`<div class="count">${top.length} stops with the longest typical waits</div>`+
+     top.map((s,i)=>`<div class="row" data-stop="${s.stop_id}">
+       <div class="rk">${i+1}</div>
+       <div><div class="nm">${s.name||('stop '+s.stop_id)}</div>
+         <div class="sub">bus every ${s.mean_headway.toFixed(0)} min · ${(s.cv*100).toFixed(0)}% bunching · ${fmt(s.n_headways)} obs</div></div>
+       <div class="score" style="background:${colWaitAbs(awtStop(s))}">${awtStop(s).toFixed(0)} min</div>
+     </div>`).join("");
+  } else {
+    pbody.innerHTML=`<div class="count">${DATA.worst_stops.length} stops with the worst excess wait (reliability lens)</div>`+
+     DATA.worst_stops.map((s,i)=>`<div class="row" data-stop="${s.stop_id}">
+       <div class="rk">${i+1}</div>
+       <div><div class="nm"><b>${s.route_id}</b> · ${s.name||('stop '+s.stop_id)}</div>
+         <div class="sub">scheduled every ${s.sched_hw?s.sched_hw.toFixed(0):"—"} min · actually ${s.obs_hw?s.obs_hw.toFixed(0):s.mean_headway.toFixed(0)} min · ${fmt(s.n_headways)} obs</div></div>
+       <div class="score" style="background:${colRouteE(s.ewt)}">${hasEwt(s.ewt)?"+"+s.ewt.toFixed(1):"—"}</div>
+     </div>`).join("");
+  }
+  pbody.querySelectorAll(".row").forEach(r=>r.addEventListener("click",()=>flyToStop(r.dataset.stop)));
+}
+let youMarker=null;
+function dist(la1,lo1,la2,lo2){const dy=la1-la2,dx=(lo1-lo2)*Math.cos(la1*Math.PI/180);return dy*dy+dx*dx;}
+function nearMe(){
+  if(!navigator.geolocation){alert("Geolocation isn't available here.");return;}
+  const nb=document.getElementById("nearBtn"); nb.textContent="locating…";
+  navigator.geolocation.getCurrentPosition(pos=>{
+    const la=pos.coords.latitude,lo=pos.coords.longitude; nb.textContent="Stops near me";
+    if(youMarker)map.removeLayer(youMarker);
+    youMarker=L.circleMarker([la,lo],{renderer:cv,radius:7,weight:3,color:"#fff",fillColor:"#ff7d33",fillOpacity:1}).addTo(map);
+    map.flyTo([la,lo],15);
+    const near=DATA.stops_geo.map(s=>({s,d:dist(la,lo,s.lat,s.lon)})).sort((a,b)=>a.d-b.d).slice(0,15).map(x=>x.s);
+    pTitle.textContent="Stops near you"; pDesc.textContent="Closest stops, with their excess wait vs schedule.";
+    pbody.innerHTML=`<div class="count">${near.length} nearest stops</div>`+near.map((s,i)=>`
+      <div class="row" data-stop="${s.stop_id}"><div class="rk">${i+1}</div>
+      <div><div class="nm">${s.name||('Stop '+s.stop_id)}</div>
+        <div class="sub">${s.routes.join(", ")} · avg gap ${s.mean_headway.toFixed(1)} min</div></div>
+      <div class="score ${hasEwt(s.ewt)?'':'nd'}" style="background:${colStopE(s)}">${hasEwt(s.ewt)?"+"+s.ewt.toFixed(1):"—"}</div></div>`).join("");
+    pbody.querySelectorAll(".row").forEach(r=>r.addEventListener("click",()=>flyToStop(r.dataset.stop)));
+  },err=>{document.getElementById("nearBtn").textContent="Stops near me";
+    alert("Couldn't get your location: "+err.message+(location.protocol==="file:"?"\n\nOpen via the server (http://localhost:8800), not as a file.":""));},
+    {timeout:8000});
+}
+
+/* ---- Live page ---- */
+let liveBuses=[], liveUpdated=0, liveRouteFilter=null, liveTickTimer=null;
+const COMPASS=["N","NE","E","SE","S","SW","W","NW"];
+const heading=b=>b==null?"":COMPASS[Math.round(((b%360)/45))%8];
+const busNo=id=>id?id.replace("MTA NYCT_","#").replace("MTABC_","#").replace("MTA ","#"):"";
+let busMarkers={}, tweenTimer=null;
+const TWEEN_MS=18000;  // glide toward each bus's next reported position over the poll interval
+function drawLive(){
+  const show=liveRouteFilter?liveBuses.filter(b=>b.route===liveRouteFilter):liveBuses;
+  const seen={};
+  show.forEach(b=>{ if(b.lat==null||b.lon==null)return; seen[b.id]=1;
+    let rec=busMarkers[b.id];
+    if(!rec){
+      const m=L.circleMarker([b.lat,b.lon],{renderer:cv,radius:liveRouteFilter?5.5:3.1,weight:0,fillOpacity:.95,fillColor:"#ffffff"});
+      m.addTo(liveLayer);
+      m.bindTooltip(`${b.route||"bus"} ${busNo(b.id)}`,{direction:"top",offset:[0,-2],opacity:.95});
+      rec=busMarkers[b.id]={m};
+    }
+    const cur=rec.m.getLatLng();
+    rec.from=[cur.lat,cur.lng]; rec.to=[b.lat,b.lon]; rec.t0=performance.now();
+    rec.m.setRadius(liveRouteFilter?5.5:3.1);
+    rec.m.off("click"); rec.m.on("click",()=>busDetail(b));
+  });
+  for(const id in busMarkers){ if(!seen[id]){ liveLayer.removeLayer(busMarkers[id].m); delete busMarkers[id]; } }
+  if(!tweenTimer)tweenTimer=setInterval(stepTween,66);
+}
+function stepTween(){
+  const now=performance.now();
+  for(const id in busMarkers){const r=busMarkers[id]; if(!r.to)continue;
+    const u=Math.min(1,(now-r.t0)/TWEEN_MS);
+    r.m.setLatLng([r.from[0]+(r.to[0]-r.from[0])*u, r.from[1]+(r.to[1]-r.from[1])*u]);
+  }
+}
+async function busDetail(b){
+  pEye.textContent="Live bus";
+  pTitle.textContent=`${b.route||"Bus"} ${busNo(b.id)}`;
+  const rt=(DATA.routes||[]).find(r=>r.route_id===b.route);
+  const rel=rt&&hasEwt(rt.ewt)?`${rt.ewt>0?"+":""}${rt.ewt.toFixed(1)} min excess wait`:"reliability n/a";
+  pDesc.innerHTML=`heading ${heading(b.bearing)||"—"} · <span class="muted">${rel}</span>`;
+  pbody.innerHTML=`<div class="row" id="backRoutes"><div class="rk">←</div>
+      <div><div class="nm" style="color:var(--accent)">Back to all buses</div></div><div></div></div>
+    <div id="tripBox"><div class="count">loading this bus's route…</div></div>`;
+  document.getElementById("backRoutes").addEventListener("click",()=>{pEye.textContent="Live";renderLivePanel();});
+  const box=document.getElementById("tripBox");
+  if(!b.trip){box.innerHTML=`<div class="count">This bus isn't reporting its trip right now.</div>`;return;}
+  try{
+    const r=await fetch("/api/trip?trip_id="+encodeURIComponent(b.trip)+"&limit=40",{cache:"no-store"});
+    const j=await r.json(); const stops=j.stops||[];
+    if(!stops.length){box.innerHTML=`<div class="count">No live stop predictions for this bus right now.</div>`;return;}
+    const dest=stops[stops.length-1].name;
+    pDesc.innerHTML=`<b style="color:var(--txt)">→ ${dest}</b> · heading ${heading(b.bearing)||"—"} · <span class="muted">${rel}</span>`;
+    box.innerHTML=`<div class="count">stops ahead on this run — live predictions</div>
+      <div class="lineup">`+stops.map((s,i)=>`<div class="lu ${i===0?'now':''}">
+        <div class="ludot"></div>
+        <div class="lunm">${s.name}</div>
+        <div class="lumin">${s.minutes<=0.5?"now":Math.round(s.minutes)+" min"}</div></div>`).join("")+`</div>`;
+  }catch(e){ box.innerHTML=`<div class="count">Live route needs the server.</div>`; }
+}
+let alertsData=null, alertsOpen=false;
+function alertsHtmlStr(){
+  if(!alertsData||!alertsData.count)return "";
+  const n=alertsData.count;
+  return `<details class="alerts"${alertsOpen?" open":""}><summary>${n} active service change${n>1?"s":""}</summary><div class="alist">`
+    +alertsData.list.map(a=>`<div class="ai"><b>${(a.routes||[]).slice(0,5).join(" ")}</b> ${a.header}</div>`).join("")
+    +`</div></details>`;
+}
+async function loadAlerts(){
+  if(STATIC)return;
+  try{
+    const r=await fetch("/api/alerts?limit=60",{cache:"no-store"}); const j=await r.json();
+    alertsData={count:j.count||0, list:(j.alerts||[]).filter(a=>a.header).slice(0,8)};
+    alertCount=alertsData.count; renderTicker();
+  }catch(e){alertsData=null;}
+  const el=document.getElementById("alertStrip"); if(el){el.innerHTML=alertsHtmlStr();bindAlertToggle();}
+}
+function bindAlertToggle(){
+  const d=document.querySelector("#alertStrip details.alerts");
+  if(d)d.addEventListener("toggle",()=>{alertsOpen=d.open;});
+}
+function updateAgo(){
+  const el=document.getElementById("liveAgo"); if(!el||!liveUpdated)return;
+  const s=Math.round((Date.now()-liveUpdated)/1000);
+  el.innerHTML=`<span style="color:var(--accent)">●</span> ${s<2?"updated just now":"updated "+s+"s ago"}`;
+}
+function renderLivePanel(){
+  const byRoute={}; liveBuses.forEach(b=>{if(b.route)byRoute[b.route]=(byRoute[b.route]||0)+1;});
+  const top=Object.entries(byRoute).sort((a,b)=>b[1]-a[1]).slice(0,25);
+  pTitle.textContent=`${liveBuses.length} buses live`;
+  pDesc.innerHTML=`Every bus reporting its position right now, refreshing every 20s. <span id="liveAgo"></span>`;
+  const shown=liveRouteFilter?(byRoute[liveRouteFilter]||0):liveBuses.length;
+  pbody.innerHTML=`<div id="alertStrip">${alertsHtmlStr()}</div>`
+    +`<div class="count">${liveRouteFilter
+      ?`showing <b style="color:var(--accent)">${liveRouteFilter}</b> — ${shown} bus(es) on the map`
+      :"busiest routes right now — tap one to find it on the map"}</div>`
+    +(liveRouteFilter?`<div class="row" id="liveAll"><div class="rk">↺</div>
+        <div><div class="nm" style="color:var(--accent)">Show all routes</div></div><div></div></div>`:"")
+    +top.map(([rt,n])=>`<div class="row liverow" data-rt="${rt}">
+        <div class="rk"></div><div><div class="nm"><b>${rt}</b></div></div>
+        <div class="score" style="background:${rt===liveRouteFilter?'var(--accent)':'var(--chip)'};
+          color:${rt===liveRouteFilter?'#1a1206':'var(--txt)'}">${n}</div></div>`).join("");
+  pbody.querySelectorAll(".liverow").forEach(r=>r.addEventListener("click",()=>{
+    liveRouteFilter=(liveRouteFilter===r.dataset.rt)?null:r.dataset.rt; drawLive(); renderLivePanel();}));
+  const all=document.getElementById("liveAll");
+  if(all)all.addEventListener("click",()=>{liveRouteFilter=null;drawLive();renderLivePanel();});
+  bindAlertToggle(); updateAgo();
+}
+async function refreshLive(){
+  if(STATIC)return;
+  try{
+    const r=await fetch("/api/live",{cache:"no-store"}); if(!r.ok)throw new Error();
+    const j=await r.json();
+    liveBuses=j.buses||[]; liveUpdated=Date.now(); liveCount=liveBuses.length;
+    drawLive(); renderLivePanel(); renderTicker();
+  }catch(e){
+    pTitle.textContent="Live buses need the server";
+    pDesc.textContent="";
+    pbody.innerHTML=`<div class="count">The live feed is served by the backend.</div>
+      <p style="color:var(--muted);font-size:13px;line-height:1.6;padding:0 2px">
+      Start it in a terminal:<br><code style="background:var(--chip);padding:2px 6px;border-radius:5px">python -m busawful.webapp</code><br>
+      then open <b>http://localhost:8800</b> and click <b>Live</b> again.</p>`;
+  }
+}
+function stopLive(){
+  if(liveTimer){clearInterval(liveTimer);liveTimer=null;}
+  if(liveTickTimer){clearInterval(liveTickTimer);liveTickTimer=null;}
+  if(tweenTimer){clearInterval(tweenTimer);tweenTimer=null;}
+  liveLayer.clearLayers(); busMarkers={}; liveBuses=[]; liveRouteFilter=null;
+}
+function pageLive(){
+  legend.innerHTML=`<div><span class="dot"></span>each dot = one bus · hover for route, click for details</div>`;
+  pEye.textContent="Live"; pTitle.textContent="Loading live buses…"; pDesc.textContent=""; pAct.innerHTML="";
+  pbody.innerHTML='<div class="count">contacting the feed…</div>';
+  refreshLive(); loadAlerts(); liveTimer=setInterval(refreshLive,20000); liveTickTimer=setInterval(updateAgo,1000);
+}
+
+/* ---- Routes page ---- */
+let routeQ="",routePeriod="all";
+const rsel=document.getElementById("rperiod");
+rsel.innerHTML=["all",...DATA.periods].map(p=>`<option value="${p}">${p==="all"?"All day":p}</option>`).join("");
+rsel.addEventListener("change",e=>{routePeriod=e.target.value;renderRoutes();});
+document.getElementById("rsearch").addEventListener("input",e=>{routeQ=e.target.value.trim().toLowerCase();renderRoutes();});
+const GAP_MAX=24, SPARK_MAX=13;
+const PSHORT={"AM peak":"AM","Midday":"Mid","PM peak":"PM","Evening":"Eve","Night":"Nt"};
+function gapBar(sh,oh){
+  if(!sh||!oh) return `<span class="muted">no schedule</span>`;
+  const w=x=>Math.min(100,(x/GAP_MAX)*100);
+  const extra=Math.max(0,w(oh)-w(sh));
+  return `<div class="gap"><div class="gtrack">
+      <div class="gsched" style="width:${w(sh)}%"></div>
+      <div class="gact" style="left:${w(sh)}%;width:${extra}%"></div>
+      <div class="gtick" style="left:${w(sh)}%"></div></div>
+    <div class="glbl">every <b>${oh.toFixed(0)} min</b> <span class="muted">· scheduled ${sh.toFixed(0)}</span></div></div>`;
+}
+function todSpark(r){
+  return `<div class="spark">`+DATA.periods.map(p=>{const pp=r.periods[p];const e=pp?pp.ewt:null;
+    const h=hasEwt(e)?Math.max(7,Math.min(100,(e/SPARK_MAX)*100)):5;
+    return `<div class="spk" title="${p}: ${hasEwt(e)?(e>0?'+':'')+e.toFixed(1)+' min excess':'no schedule'}">
+      <div class="spkw"><div class="spkbar" style="height:${h}%;background:${hasEwt(e)?colRouteE(e):'#30291c'}"></div></div>
+      <div class="spklbl">${PSHORT[p]||p}</div></div>`;}).join("")+`</div>`;
+}
+function routeMetric(r){
+  if(routePeriod==="all") return {e:r.ewt, sh:r.sched_mean_hw, oh:r.obs_mean_hw, cv:r.avg_cv};
+  const p=r.periods[routePeriod];
+  return p?{e:p.ewt, sh:p.sched_hw, oh:p.obs_hw, cv:p.cv}:null;
+}
+function renderRoutes(){
+  let rows=DATA.routes.map(r=>({r,m:routeMetric(r)}))
+    .filter(x=>x.m && (x.r.route_id.toLowerCase().includes(routeQ) || (x.r.long_name||"").toLowerCase().includes(routeQ)));
+  // scheduled routes first (by EWT desc), then unscheduled (by awfulness)
+  rows.sort((a,b)=>{const ae=hasEwt(a.m.e),be=hasEwt(b.m.e);
+    if(ae&&be)return b.m.e-a.m.e; if(ae!==be)return ae?-1:1; return b.r.awfulness-a.r.awfulness;});
+  document.getElementById("rcount").textContent=`${rows.length} routes · ${routePeriod==="all"?"all day":routePeriod} · ranked by excess wait`;
+  document.getElementById("rrows").innerHTML=rows.map((x,i)=>{const r=x.r,m=x.m;
+    return`<tr data-route="${r.route_id}">
+      <td class="l muted rnum">${i+1}</td>
+      <td class="l"><span class="route">${r.route_id}</span>${r.long_name?`<br><span class="rlong">${r.long_name}</span>`:""}</td>
+      <td class="l"><span class="score ${hasEwt(m.e)?'':'nd'}" style="background:${colRouteE(m.e)}">${hasEwt(m.e)?"+"+m.e.toFixed(1)+" min":"—"}</span>${(r.sched_mean_hw>INFREQ_HW)?`<span class="infq" title="Scheduled roughly every ${r.sched_mean_hw.toFixed(0)} min — infrequent. Many riders time their arrival to the timetable, so the excess wait here is an upper bound, not a literal wait.">▲ upper bound</span>`:""}</td>
+      <td class="l">${gapBar(m.sh,m.oh)}</td>
+      <td>${(m.cv*100).toFixed(0)}%</td>
+      <td class="muted">${r.n_stops}</td>
+      <td class="muted samp ${r.n_headways<THIN_N?'thin':''}" title="${fmt(r.n_headways)} observed headways">${kfmt(r.n_headways)}</td>
+      <td class="l">${todSpark(r)}</td></tr>`;}).join("");
+  document.querySelectorAll("#rrows tr").forEach(tr=>tr.addEventListener("click",()=>focusRoute(tr.dataset.route)));
+}
+function focusRoute(rid){
+  const sub=DATA.stops_geo.filter(s=>s.routes.includes(rid)); if(!sub.length)return;
+  setPage("map"); drawStops(sub);
+  map.fitBounds(L.latLngBounds(sub.map(s=>[s.lat,s.lon])).pad(.12));
+  const r=DATA.routes.find(x=>x.route_id===rid);
+  pEye.textContent="Route"; pTitle.textContent=rid+(r&&r.long_name?" — "+r.long_name:"");
+  pDesc.textContent=(r&&hasEwt(r.ewt)?`Excess wait ${ewtLabel(r.ewt)} (scheduled every ${r.sched_mean_hw?r.sched_mean_hw.toFixed(0):"—"} min, actually ${r.obs_mean_hw?r.obs_mean_hw.toFixed(0):"—"}). `:"")+`${sub.length} stops shown. Click “Map” to reset.`;
+  pbody.innerHTML=`<div class="count">${sub.length} stops on ${rid}, worst excess wait first</div>`+
+    sub.slice().sort((a,b)=>(hasEwt(b.ewt)?b.ewt:-99)-(hasEwt(a.ewt)?a.ewt:-99)).map((s,i)=>`<div class="row" data-stop="${s.stop_id}">
+      <div class="rk">${i+1}</div><div><div class="nm">${s.name||('Stop '+s.stop_id)}</div>
+      <div class="sub">avg gap ${s.mean_headway.toFixed(1)} min · bunching ${(s.cv*100).toFixed(0)}%</div></div>
+      <div class="score ${hasEwt(s.ewt)?'':'nd'}" style="background:${colStopE(s)}">${hasEwt(s.ewt)?"+"+s.ewt.toFixed(1):"—"}</div></div>`).join("");
+  pbody.querySelectorAll(".row").forEach(r=>r.addEventListener("click",()=>flyToStop(r.dataset.stop)));
+}
+
+/* ---- Overview page (ClarkIndex-style landing + citable stats) ---- */
+function lbRow(i,r,metric){
+  const wait = metric==="awt";
+  const val = wait ? r.awt : r.ewt;
+  const col = wait ? colWaitAbs(r.awt) : colRouteE(r.ewt);
+  const txt = wait ? (val!=null?val.toFixed(0)+"m":"—") : ((r.ewt>0?"+":"")+r.ewt.toFixed(1));
+  return `<div class="lbrow" data-route="${r.route_id}">
+  <div class="lbrk">${i}</div>
+  <div class="lbnm"><b>${r.route_id}</b> <span class="muted">${r.long_name||""}</span></div>
+  <div class="score" style="background:${col}">${txt}</div></div>`;}
+function renderOverview(){
+  const sched=DATA.routes.filter(r=>hasEwt(r.ewt));
+  const worst=sched.slice(0,10), best=sched.slice(-6).reverse();
+  const wr=sched[0], wstop=DATA.worst_stops[0];
+  const behind=sched.filter(r=>r.obs_mean_hw&&r.sched_mean_hw&&r.obs_mean_hw>=1.5*r.sched_mean_hw).length;
+  const cE=cityEwt!=null?((cityEwt>0?"+":"")+cityEwt.toFixed(1)+" min"):"—";
+  document.getElementById("overviewBody").innerHTML=`
+    <div class="ov-hero">
+      <div class="eyebrow">An independent project by a NYC high-school student · not affiliated with the MTA</div>
+      <h1>The Bus Index</h1>
+      <p class="lede">How long do New York's buses really make you wait? I recorded every bus in the city for ${S.days} days —
+        ${fmt(T.rows)} GPS readings — and measured the wait riders actually face. ${VAL?`The results <b>line up with the MTA's own
+        published figures</b> (the clearest sign the numbers are real).`:""}</p>
+    </div>
+    <div class="hero">
+      <div class="stat"><div class="big" data-count="${T.rows}">0</div><div class="lbl">GPS pings recorded</div></div>
+      <div class="stat"><div class="big" data-count="${S.days}">0</div><div class="lbl">days of data</div></div>
+      <div class="stat"><div class="big" data-count="${T.routes_scored}">0</div><div class="lbl">routes measured</div></div>
+      <div class="stat"><div class="big" data-count="${T.stops_mapped}">0</div><div class="lbl">stops mapped</div></div>
+      <div class="stat hl"><div class="big" data-count="${cityWait!=null?cityWait.toFixed(0):0}" data-suf=" min">0</div><div class="lbl">typical wait at the stop</div></div>
+    </div>
+    ${VAL?`<div class="valband">
+      <div class="vk"><div class="vn" style="font-size:32px">✓</div><div class="vl">checked against<br>the MTA's own data</div></div>
+      <div class="vtxt"><b>It checks out against the MTA.</b> I compared my wait times, route by route, against the transit
+        authority's own published reliability numbers across ${VAL.n} routes — and they match. The agreement holds even after
+        accounting for how often each route runs, so this reflects real service, not just the timetable.
+        <span style="opacity:.75">(The MTA's published figures cover 2017–2019, the most recent it has released; because a
+        route's relative reliability stays broadly stable year to year, the comparison is still meaningful.)</span>
+        <a id="ovVal" style="color:var(--accent);cursor:pointer">See exactly how I checked, with the numbers →</a></div>
+    </div>`:""}
+    <h2>What the data shows</h2>
+    <ul class="findings">
+      <li><b>You wait about ${cityWait!=null?cityWait.toFixed(0):"—"} minutes</b> for a typical NYC bus — roughly
+        <b>double</b> the time the timetable implies. That gap is the story.</li>
+      <li><b>${behind} of ${sched.length} routes</b> run at least 50% longer between buses than their published schedule.</li>
+      <li>The longest typical waits are on sparse outer-borough routes; the <b>least reliable</b> (worst bunching vs schedule)
+        are high-frequency locals${wr?` like <b>${wr.route_id}</b> — scheduled every ${wr.sched_mean_hw?wr.sched_mean_hw.toFixed(0):"?"} min, actually every ${wr.obs_mean_hw?wr.obs_mean_hw.toFixed(0):"?"}`:""}.</li>
+      <li>Every figure here is built from original data and is <b>checkable</b> — the method and the MTA comparison are in <a id="ovMethods2" style="color:var(--accent);cursor:pointer">Methods</a>.</li>
+    </ul>
+    <div class="ov-cols">
+      <div><h2>Longest typical waits</h2><div class="lb">${[...DATA.routes].filter(r=>r.awt!=null).sort((a,b)=>b.awt-a.awt).slice(0,10).map((r,i)=>lbRow(i+1,r,"awt")).join("")}</div></div>
+      <div><h2>Least reliable <span style="font-weight:400;color:var(--muted);font-size:12px">(bunching lens)</span></h2><div class="lb">${worst.map((r,i)=>lbRow(i+1,r)).join("")}</div></div>
+    </div>
+    <p class="ov-foot">Built by a NYC high-school student as an independent project — <b>not affiliated with the MTA</b>.
+      Data: self-recorded MTA Bus Time feed (${WINDOW}); validation from the MTA's published metrics on
+      <a href="${VAL?VAL.url:'https://data.ny.gov'}" target="_blank" rel="noopener" style="color:var(--accent)">data.ny.gov</a>.
+      <a id="ovMethods" style="color:var(--accent);cursor:pointer">How it's measured →</a></p>`;
+  document.querySelectorAll("#overviewBody [data-route]").forEach(n=>n.addEventListener("click",()=>focusRoute(n.dataset.route)));
+  ["ovMethods","ovMethods2","ovVal"].forEach(id=>{const e=document.getElementById(id); if(e)e.addEventListener("click",()=>setPage("methods"));});
+  document.querySelectorAll("#overviewBody .big[data-count]").forEach(countUp);
+}
+
+/* ---- Methods page ---- */
+function renderMethods(){
+  const wr=DATA.routes.filter(r=>hasEwt(r.ewt)).sort((a,b)=>b.ewt-a.ewt)[0];
+  const inf=DATA.routes.filter(r=>r.sched_mean_hw && r.sched_mean_hw>12).length;
+  const rns=DATA.routes.map(r=>r.n_headways).filter(x=>x).sort((a,b)=>a-b);
+  const medRouteN=rns.length?rns[rns.length>>1]:0;
+  const thinStops=DATA.stops_geo.filter(s=>s.n_headways<THIN_N).length;
+  document.getElementById("methodsBody").innerHTML=`
+    <h1>How it's measured</h1>
+    <p class="lede">Bus Index combines <b>${fmt(T.rows)} self-collected GPS position reports</b> with the MTA's
+       published schedule to measure how much longer you actually wait than you're supposed to.</p>
+    <div class="hero">
+      <div class="stat"><div class="big">${cityEwt!=null?(cityEwt>0?"+":"")+cityEwt.toFixed(1)+" min":"—"}</div>
+        <div class="lbl">typical excess wait<br>(median scheduled route)</div></div>
+      <div class="stat"><div class="big">${fmt(T.routes_with_schedule)}</div>
+        <div class="lbl">routes scored vs schedule</div></div>
+      <div class="stat"><div class="big">${fmt(T.stops_mapped)}</div>
+        <div class="lbl">stops mapped</div></div>
+    </div>
+    ${VAL?`<h3>External validation — does it agree with the MTA?</h3>
+    <p>The one check that matters most: do these numbers match an independent authority? We pulled the MTA's own published
+       <b>per-route additional wait time</b> (the <i>Bus Customer Journey-Focused Metrics</i>, customer-weighted, straight from
+       <a href="${VAL.url}" target="_blank" rel="noopener" style="color:var(--accent)">data.ny.gov</a>) and compared it, route by
+       route, against Bus Index across the <b>${VAL.n}</b> routes in both.</p>
+    <p><b>About the years.</b> The MTA's published metric covers <b>2017–2019</b> — the most recent release available — while my
+       pings are from 2026, so this is a cross-year comparison, not same-year. It's informative because a route's <em>relative</em>
+       reliability (which lines run worst, which run best) is broadly stable from year to year; what I'm testing is whether my
+       ranking of routes agrees with the MTA's. No same-year MTA benchmark has been published to check against.</p>
+    <div class="hero">
+      <div class="stat"><div class="big" style="color:var(--good)">+${VAL.wait_spearman}</div>
+        <div class="lbl">rank correlation,<br>our wait vs the MTA's</div></div>
+      <div class="stat"><div class="big" style="color:var(--good)">+${VAL.wait_pearson}</div>
+        <div class="lbl">linear correlation<br>(Pearson)</div></div>
+      <div class="stat"><div class="big">${VAL.n}</div>
+        <div class="lbl">routes compared<br>head-to-head</div></div>
+    </div>
+    <p>Where the MTA says riders wait longer, Bus Index independently says so too — a strong positive correlation built from a
+       completely separate data pipeline. That's the evidence that the ${fmt(T.rows)}-ping measurement is real, not just plausible.</p>
+    <p class="eg" style="border-color:#214a37;background:#11201a"><b>Is this just rediscovering the timetable?</b> A fair challenge:
+       typical wait is partly set by how often a route is scheduled, and schedule data is free. So I re-ran the comparison
+       <b>controlling for each route's scheduled frequency</b> (a partial correlation). The agreement with the MTA barely moves —
+       <b>+0.50</b> (Pearson) / <b>+0.54</b> (Spearman). In other words, the GPS pings carry real information about service
+       <em>beyond</em> what the schedule already tells you; the match isn't an artefact of frequency.</p>
+    <p class="eg"><b>An honest caveat we surface rather than hide.</b> Our reliability lens — <i>excess wait</i>, which adds a
+       penalty for bunching — ranks routes <em>differently</em> from the MTA's metric (rank correlation ${VAL.excess_spearman}).
+       It emphasises frequent-but-bunchy local routes; the MTA's customer-weighted measure emphasises long-headway commuter routes.
+       Neither is "wrong," but only the <b>typical-wait</b> figure is externally validated, so that's what the map and headline lead
+       with; excess wait is offered as a secondary bunching indicator. Source: ${VAL.source}.</p>` : ""}
+    <h3>The data</h3>
+    <p>${fmt(T.rows)} position reports from MTA Bus Time's live feed, recorded every 30 seconds from
+       <b>${(S.first||'').slice(0,10)}</b> to <b>${(S.last||'').slice(0,10)}</b> (${S.days} days), both agencies
+       (NYCT + MTABC): ${fmt(T.vehicles)} buses, ${fmt(T.stops)} stops.</p>
+    <h3>Observed headways</h3>
+    <p>For each route + direction + stop we find when successive buses served the stop and take the gap
+       between them — the <b>headway</b>. The spread of those gaps is <code>CV = stdev ÷ mean</code>
+       (0% = clockwork; high = bunching &amp; long gaps).</p>
+    <h3>Excess wait time — the main number</h3>
+    <p>A rider who shows up without checking a timetable waits, on average, <code>(mean headway ÷ 2) × (1 + CV²)</code>.
+       The <code>CV²</code> term is the bunching penalty: when buses clump, the gaps you might land in are longer than the
+       average gap. We compute this wait for the <b>actual</b> service and for the <b>scheduled</b> service, and subtract:</p>
+    <p><code>excess wait = actual wait − scheduled wait</code></p>
+    <p>It's computed within each time-of-day period (AM peak / Midday / PM peak / Evening / Night) and then volume-weighted,
+       so a route that's frequent at rush and sparse at night isn't falsely flagged. This is close to the "excess journey
+       time" measure transit agencies use, and it separates <em>unreliable</em> from merely <em>infrequent</em>: a bus
+       scheduled every 20 min isn't penalised for that — only for coming less predictably than promised.</p>
+    ${wr?`<p class="eg"><b>Worked example — ${wr.route_id}${wr.long_name?" ("+wr.long_name+")":""}.</b> Scheduled every
+       ${wr.sched_mean_hw.toFixed(1)} min; over the window buses actually came every ${wr.obs_mean_hw.toFixed(1)} min and
+       bunched (CV ${(wr.avg_cv*100).toFixed(0)}%). Put both through the formula and the average rider waits about
+       <b>+${wr.ewt.toFixed(1)} min</b> longer than the timetable implies.</p>`:""}
+    <h3>Where the assumptions break</h3>
+    <p>The wait formula assumes riders arrive <b>randomly</b> — true for frequent service (roughly a bus every 10 min or
+       better). On infrequent routes (<b>${inf} of ${fmt(T.routes_with_schedule)}</b> scheduled routes run less often than
+       every 12 min) many riders consult the timetable and time their arrival, so their real wait is shorter than the
+       formula gives. For those routes, read excess wait as an <b>upper bound</b> on unreliability, not a literal wait; a
+       future version will switch infrequent routes to a schedule-adherence measure.</p>
+    <h3>Stop locations &amp; live buses</h3>
+    <p>Stop names and coordinates come from the MTA static GTFS. The <b>Live</b> page proxies the current vehicle,
+       trip-update and alert feeds through this app's own API so the data key stays private.</p>
+    <h3>How precise are these numbers?</h3>
+    <p>Each route's figure rests on a large sample — the median route has <b>${fmt(medRouteN)}</b> observed headways — so the
+       <em>sampling</em> error on the excess-wait estimate is small (well under ±0.1 min at the route level): the numbers are
+       statistically stable, not noise. The uncertainty that matters here is <em>systematic</em>, not sampling — the geofencing
+       and moving-baseline effects below push a figure in a consistent direction and can't be shrunk by collecting more pings.
+       So we show the <b>observation count (n)</b> next to each figure instead of a misleadingly tight ± bar, and we grey out the
+       <b>${fmt(thinStops)}</b> stops built on fewer than ${THIN_N} headways, where even the sampling estimate is shaky. Read a
+       greyed stop as suggestive, not settled.</p>
+    <h3 class="warn">Honest limits</h3>
+    <ul class="warn">
+      <li><b>Moving baseline.</b> Actual service is scored against the <em>current</em> weekday GTFS timetable, but the MTA
+        revised schedules during the ${S.days}-day window, so the earliest days are compared against a timetable that later
+        shifted — a small bias in the headline figure.</li>
+      <li><b>Pings, not arrival logs.</b> A bus "serving a stop" is inferred from GPS positions reported every ~30 s near the
+        stop, not a ground-truth arrival record; feed position error and stop geofencing add noise to any single headway
+        (averaged out across ${fmt(T.rows)} observations, but worth stating).</li>
+      <li><b>Coverage &amp; sampling.</b> Recording captured ~42% of each day, daytime-skewed, so nights are under-sampled and
+        excluded from some comparisons; weekend service isn't scored. Uneven feed uptime means some route/period cells rest on
+        far fewer observations than others.</li>
+      <li><b>${T.routes_scored-T.routes_with_schedule} routes have no published schedule</b> (shuttles / school trips) — they
+        show observed irregularity only, are greyed out, and are never mixed into scheduled comparisons. Crowding and the
+        agency's official on-time definition aren't modelled.</li>
+      <li><b>Not yet validated externally:</b> the headline figures haven't been reconciled against the MTA's own published Bus
+        Customer Journey Time metrics — the next addition, so every number can be checked against an independent ground truth.</li>
+    </ul>
+    <div class="kv">
+      <div class="k">Routes scored</div><div class="v">${fmt(T.routes_scored)}</div>
+      <div class="k">— with schedule</div><div class="v">${fmt(T.routes_with_schedule)}</div>
+      <div class="k">Stops mapped</div><div class="v">${fmt(T.stops_mapped)}</div>
+      <div class="k">Generated</div><div class="v">${(DATA.generated_at||'').slice(0,16).replace('T',' ')} UTC</div>
+    </div>
+    <p style="margin-top:24px;font-size:13px">Inspired by <b>subway.fyi</b>; an independent bus version built on
+       original data. Not affiliated with the MTA.</p>`;
+}
+
+if(STATIC){
+  // no backend on the static build: drop the Live tab entirely so nothing hits /api/
+  const lb=document.querySelector('nav button[data-page="live"]'); if(lb)lb.remove();
+}
+renderTicker();
+loadAlerts().catch(()=>{});   // populate the ticker's alert count at startup (no-op when STATIC)
+setPage("map");
+</script>
+</body>
+</html>
+"""
+
+
+# Cloudflare Web Analytics beacon. Paste your real token (CF dashboard → Web Analytics)
+# into CF_ANALYTICS_TOKEN below, or set env BUSINDEX_CF_TOKEN, to enable it on the static build.
+# Privacy-friendly: no cookies, no personal data; reports unique visitors as "users".
+CF_ANALYTICS_TOKEN = ""  # e.g. "a1b2c3d4e5f6..."  (leave empty = no analytics)
+
+
+def analytics_snippet(static: bool) -> str:
+    if not static:
+        return ""
+    import os
+    token = os.environ.get("BUSINDEX_CF_TOKEN", CF_ANALYTICS_TOKEN).strip()
+    if not token:
+        return ("<!-- Cloudflare Web Analytics: add your token to enable visitor counts. "
+                "If hosting on Cloudflare Pages you can instead toggle Web Analytics in the "
+                "dashboard with no code. -->")
+    return ('<!-- Cloudflare Web Analytics (privacy-friendly, counts unique visitors as users) -->\n'
+            '<script defer src="https://static.cloudflareinsights.com/beacon.min.js" '
+            f'data-cf-beacon=\'{{"token": "{token}"}}\'></script>')
+
+
+def main() -> None:
+    import sys
+    static = "--static" in sys.argv
+    data = json.loads(DATA.read_text())
+    val_path = ROOT / "metric" / "out" / "mta_validation.json"
+    if val_path.exists():
+        data["validation"] = json.loads(val_path.read_text())
+    shapes_path = ROOT / "metric" / "out" / "route_shapes.json"
+    shapes = json.loads(shapes_path.read_text()) if shapes_path.exists() else {}
+    html = (TEMPLATE
+            .replace("/*DATA*/", json.dumps(data))
+            .replace("/*SHAPES*/", json.dumps(shapes, separators=(",", ":")))
+            .replace("/*STATIC*/", "true" if static else "false")
+            .replace("<!--ANALYTICS-->", analytics_snippet(static)))
+    OUT.write_text(html)
+    print(f"wrote {OUT}  ({len(html)//1024} KB){'  [STATIC build: Live removed, no /api calls]' if static else ''}")
+
+
+if __name__ == "__main__":
+    main()

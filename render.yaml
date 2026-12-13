@@ -1,0 +1,13 @@
+# Render.com Blueprint — one free web service running the Bus Index.
+# Deploy: push this repo to GitHub, then on Render: New > Blueprint > pick the repo.
+# After it builds, set MTA_BUS_API_KEY in the service's Environment tab (so the
+# Live page works). The Map / Routes / Methods pages work with or without it.
+services:
+  - type: web
+    name: bus-index
+    runtime: docker
+    plan: free
+    envVars:
+      - key: MTA_BUS_API_KEY
+        sync: false   # set this by hand in the dashboard; never commit the key
+    healthCheckPath: /api/health

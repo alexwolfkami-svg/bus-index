@@ -1,0 +1,24 @@
+# Secrets — never commit the real key.
+.env
+
+# Recorded data and logs — large and machine-local.
+data/
+logs/
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.env.local
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/
+
+# Ad-hoc debug/inspection outputs
+all_buses_now.png
+m15_scatter.png
+recent_buses.csv
