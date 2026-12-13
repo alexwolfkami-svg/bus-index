@@ -324,6 +324,15 @@ TEMPLATE = r"""<!DOCTYPE html>
   table.lg .rk{font-family:var(--mono);color:var(--muted);font-size:12px;width:30px}
   .lgfoot{display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-top:12px}
   .lgmore{font-family:var(--mono);font-size:12px;color:var(--accent);cursor:pointer;background:none;border:0;padding:6px 0}
+  .filterbar{display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap;margin:6px 0 2px;
+    border-top:1px solid var(--line);border-bottom:1px solid var(--line);padding:4px 0}
+  .fgroup{display:flex;flex-wrap:wrap;gap:1px}
+  .fbtn{background:none;border:0;border-bottom:2px solid transparent;color:var(--muted);font-family:var(--mono);
+    font-size:11.5px;text-transform:uppercase;letter-spacing:.05em;padding:6px 9px;cursor:pointer}
+  .fbtn:hover{color:var(--txt)} .fbtn.on{color:var(--txt);border-bottom-color:var(--accent)}
+  .fsearch{background:var(--panel-solid);border:1px solid var(--line);border-radius:3px;color:var(--txt);
+    font-family:var(--mono);font-size:12.5px;padding:7px 10px;min-width:160px}
+  .fsearch:focus{outline:none;border-color:var(--accent)}
   .bestgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:0 28px;margin-top:4px}
   .bestcard{padding:14px 0;border-top:2px solid var(--good);cursor:pointer}
   .besttop{display:flex;align-items:center;gap:10px;margin-bottom:6px}
@@ -1070,7 +1079,8 @@ function busClass(rid){ const r=(rid||"").toUpperCase();   // borough tint
 function bullet(rid,big){ return `<span class="bul ${busClass(rid)}${big?' lg':''}">${rid}</span>`; }
 function median(a){ if(!a.length)return null; const s=[...a].sort((x,y)=>x-y); const m=s.length>>1;
   return s.length%2?s[m]:(s[m-1]+s[m])/2; }
-let _homeN=14;
+const BOROS=[{k:"all",n:"All"},{k:"mn",n:"Manhattan"},{k:"bx",n:"Bronx"},{k:"bk",n:"Brooklyn"},{k:"qn",n:"Queens"},{k:"si",n:"Staten Island"}];
+let _homeN=14, _homeBoro="all", _homeQ="", _homeFocus=false;
 function renderHome(){
   const body=document.getElementById("homeBody");
   const scored=DATA.routes.filter(r=>r.awt!=null);
@@ -1083,17 +1093,24 @@ function renderHome(){
   const q=f=>es[Math.min(es.length-1,Math.floor(f*es.length))];
   const tA=q(.22),tB=q(.47),tC=q(.73),tD=q(.975);   // F = worst ~2.5% (genuinely rare)
   const gradeOf=e=> e==null?null : e<=tA?"A":e<=tB?"B":e<=tC?"C":e<=tD?"D":"F";
-  const dist={A:0,B:0,C:0,D:0,F:0}; scored.forEach(r=>{const g=gradeOf(r.ewt); if(g)dist[g]++;});
-  const worst=[...scored].filter(r=>r.ewt!=null).sort((a,b)=>b.ewt-a.ewt);
+  // ---- filters: borough + text search (grades stay relative to ALL NYC routes) ----
+  const inBoro=r=>_homeBoro==="all"||busClass(r.route_id)===_homeBoro;
+  const qs=_homeQ.trim().toLowerCase();
+  const match=r=>!qs||(r.route_id+" "+(r.long_name||"")).toLowerCase().includes(qs);
+  const scoredB=scored.filter(inBoro);
+  const dist={A:0,B:0,C:0,D:0,F:0}; scoredB.forEach(r=>{const g=gradeOf(r.ewt); if(g)dist[g]++;});
+  const worst=[...scoredB].filter(r=>r.ewt!=null).sort((a,b)=>b.ewt-a.ewt);
+  const shown=qs?worst.filter(match):worst.slice(0,_homeN);
   // "most reliable" = frequent AND schedule-faithful (a sparse express route that just
   // matches its thin timetable isn't a 'good' bus to a rider), so gate on frequency.
-  const best=[...scored].filter(r=>r.ewt!=null && r.sched_mean_hw && r.sched_mean_hw<=12)
+  const best=[...scoredB].filter(r=>r.ewt!=null && r.sched_mean_hw && r.sched_mean_hw<=12)
                         .sort((a,b)=>a.ewt-b.ewt).slice(0,6);
-  const bestCards=best.map(r=>`<div class="bestcard" data-route="${r.route_id}">
+  const bestCards=best.length?best.map(r=>`<div class="bestcard" data-route="${r.route_id}">
       <div class="besttop">${bullet(r.route_id)}<span class="grade g-${gradeOf(r.ewt)}" style="font-size:19px">${gradeOf(r.ewt)}</span></div>
       <div class="bestnm">${r.long_name||""}</div>
-      <div class="num" style="font-size:12.5px;color:var(--muted)">${r.awt.toFixed(0)} min typical · ${r.ewt>0?"+":""}${r.ewt.toFixed(1)} excess</div></div>`).join("");
-  const rows=worst.slice(0,_homeN).map((r,i)=>{ const g=gradeOf(r.ewt);
+      <div class="num" style="font-size:12.5px;color:var(--muted)">${r.awt.toFixed(0)} min typical · ${r.ewt>0?"+":""}${r.ewt.toFixed(1)} excess</div></div>`).join("")
+    :`<div class="source" style="padding:14px 0">No frequent routes in this borough.</div>`;
+  const rows=shown.length?shown.map((r,i)=>{ const g=gradeOf(r.ewt);
     return `<tr data-route="${r.route_id}">
       <td class="l rk">${i+1}</td>
       <td class="l">${bullet(r.route_id)}</td>
@@ -1101,8 +1118,13 @@ function renderHome(){
       <td class="gcell grade g-${g}">${g}</td>
       <td class="num">${r.awt.toFixed(0)}<span class="muted" style="font-size:11px"> min</span></td>
       <td class="num" style="color:${r.ewt>tC?'var(--bad)':'inherit'}">${r.ewt>0?"+":""}${r.ewt.toFixed(1)}</td>
-      <td class="num muted">${(r.avg_cv*100).toFixed(0)}%</td></tr>`; }).join("");
+      <td class="num muted">${(r.avg_cv*100).toFixed(0)}%</td></tr>`; }).join("")
+    :`<tr><td colspan="7" class="l muted" style="padding:16px">No routes match "${_homeQ}"${_homeBoro!=="all"?" in "+BOROS.find(b=>b.k===_homeBoro).n:""}.</td></tr>`;
   const distStrip=["A","B","C","D","F"].map(g=>`<span class="grade g-${g}" style="font-size:14px">${g}</span><span class="mono" style="font-size:12px;color:var(--muted)"> ${dist[g]}</span>`).join('<span style="color:var(--line);margin:0 9px">/</span>');
+  const boroName=_homeBoro==="all"?"Citywide":BOROS.find(b=>b.k===_homeBoro).n;
+  const filterbar=`<div class="filterbar">
+      <div class="fgroup">${BOROS.map(b=>`<button class="fbtn ${_homeBoro===b.k?'on':''}" data-boro="${b.k}">${b.n}</button>`).join("")}</div>
+      <input id="homeSearch" class="fsearch" placeholder="filter routes…" value="${_homeQ.replace(/"/g,'&quot;')}" autocomplete="off"></div>`;
   body.innerHTML=`
     <div class="lead">
       <div class="kicker">Bus Index · an independent reliability record · ${S.days} days of NYC buses</div>
@@ -1128,13 +1150,14 @@ function renderHome(){
     <div class="league">
       <div class="lghead"><h2>The league table</h2>
         <span class="source" style="margin:0">worst service first · graded A–F</span></div>
-      <div class="source" style="margin:0 0 6px">Citywide spread: ${distStrip}</div>
+      ${filterbar}
+      <div class="source" style="margin:2px 0 6px">${boroName} spread: ${distStrip} · ${scoredB.length} routes</div>
       <table class="lg"><thead><tr>
         <th class="l">#</th><th class="l">Route</th><th class="l">Line</th><th>Grade</th>
         <th>Typical&nbsp;wait</th><th>Excess</th><th>Bunching</th></tr></thead>
       <tbody>${rows}</tbody></table>
       <div class="lgfoot">
-        <button class="lgmore" id="homeMore">${_homeN<worst.length?"Show more ↓":"Full ranked table in Routes →"}</button>
+        <button class="lgmore" id="homeMore">${qs?"Clear search":(_homeN<worst.length?"Show more ↓":"Full ranked table in Routes →")}</button>
         <span class="source" style="margin:0">Grades are relative to all ${scored.length} scored NYC routes. Click a row to map it.</span></div>
     </div>
     <hr class="rule">
@@ -1149,11 +1172,18 @@ function renderHome(){
       Look up <a class="lk" data-go="yourbus" style="color:var(--accent);cursor:pointer">your own bus</a>, or see where it breaks on the
       <a class="lk" data-go="map" style="color:var(--accent);cursor:pointer">map</a>.</p>
     <div style="height:30px"></div>`;
-  body.querySelectorAll("table.lg tbody tr").forEach(tr=>tr.addEventListener("click",()=>focusRoute(tr.dataset.route)));
+  body.querySelectorAll("table.lg tbody tr[data-route]").forEach(tr=>tr.addEventListener("click",()=>focusRoute(tr.dataset.route)));
   body.querySelectorAll(".bestcard").forEach(c=>c.addEventListener("click",()=>focusRoute(c.dataset.route)));
   body.querySelectorAll(".lk").forEach(a=>a.addEventListener("click",()=>setPage(a.dataset.go)));
+  body.querySelectorAll(".fbtn").forEach(b=>b.addEventListener("click",()=>{_homeBoro=b.dataset.boro;_homeN=14;_homeFocus=false;renderHome();}));
+  const si=document.getElementById("homeSearch");
+  if(si){ si.addEventListener("input",()=>{_homeQ=si.value;_homeFocus=true;renderHome();});
+    if(_homeFocus){si.focus();si.setSelectionRange(si.value.length,si.value.length);} }
   const mb=document.getElementById("homeMore");
-  if(mb)mb.addEventListener("click",()=>{ if(_homeN<worst.length){_homeN=Math.min(_homeN+16,worst.length);renderHome();} else setPage("routes"); });
+  if(mb)mb.addEventListener("click",()=>{
+    if(qs){_homeQ="";_homeFocus=false;renderHome();}
+    else if(_homeN<worst.length){_homeN=Math.min(_homeN+16,worst.length);renderHome();}
+    else setPage("routes"); });
 }
 
 /* ===================== Your Bus (search → one route's verdict) ===================== */
