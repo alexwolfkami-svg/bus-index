@@ -152,20 +152,21 @@ TEMPLATE = r"""<!DOCTYPE html>
   #panel table.dt th.l,#panel table.dt td.l{text-align:left}
   #panel table.dt td{padding:6px 4px;border-bottom:1px solid #241f17;font-size:12.5px;text-align:right;vertical-align:top}
   .fullpage{position:absolute;inset:86px 0 0 0;z-index:5;overflow:auto;background:var(--bg);display:none;scroll-behavior:smooth}
-  .pagenav{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:1200;display:none;
-    align-items:center;gap:7px;cursor:pointer;background:var(--panel-solid);border:1px solid var(--line);
-    border-radius:20px;padding:6px 14px;box-shadow:0 6px 20px #00000022;font-family:var(--mono);font-size:11px;
-    letter-spacing:.05em;color:var(--muted);transition:color .15s,border-color .15s,transform .15s}
-  .pagenav:hover{color:var(--txt);border-color:var(--accent);transform:translateX(-50%) translateY(-1px)}
-  .pagenav .pnhint{text-transform:uppercase;font-size:9.5px}
-  .pagenav .pnlabel{color:var(--txt);font-weight:600}
-  .pagefoot{display:flex;justify-content:space-between;align-items:center;gap:12px;
-    max-width:1060px;margin:44px auto 8px;padding:20px 22px 12px;border-top:1px solid var(--line)}
-  .pfbtn{font-family:var(--mono);font-size:12px;letter-spacing:.04em;text-transform:uppercase;
-    background:none;border:1px solid var(--line);border-radius:4px;padding:10px 17px;cursor:pointer;
-    color:var(--muted);transition:color .14s,border-color .14s,background .14s}
-  .pfbtn:hover{color:var(--txt);border-color:var(--accent)}
-  .pfbtn.next{background:var(--accent);color:#fff;border-color:var(--accent);font-weight:600}
+  .pagenav{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);z-index:1200;display:none;
+    align-items:center;gap:9px;cursor:pointer;background:var(--accent);border:1px solid var(--accent);color:#fff;
+    border-radius:24px;padding:13px 26px;box-shadow:0 8px 26px #00000033;font-family:var(--mono);font-size:14px;
+    letter-spacing:.05em;transition:background .15s,transform .15s}
+  .pagenav:hover{background:var(--accent2);transform:translateX(-50%) translateY(-1px)}
+  .pagenav .pnhint{text-transform:uppercase;font-size:11px;opacity:.85}
+  .pagenav .pnlabel{color:#fff;font-weight:700}
+  .pagenav .pnarrow{font-size:16px}
+  .pagefoot{display:flex;justify-content:space-between;align-items:center;gap:14px;
+    max-width:1060px;margin:48px auto 14px;padding:24px 22px 16px;border-top:1px solid var(--line)}
+  .pfbtn{font-family:var(--mono);font-size:14.5px;letter-spacing:.04em;text-transform:uppercase;
+    background:none;border:1px solid var(--line);border-radius:5px;padding:15px 28px;cursor:pointer;
+    color:var(--muted);transition:color .14s,border-color .14s,background .14s,transform .12s}
+  .pfbtn:hover{color:var(--txt);border-color:var(--accent);transform:translateY(-1px)}
+  .pfbtn.next{background:var(--accent);color:#fff;border-color:var(--accent);font-weight:600;font-size:15.5px;padding:16px 34px}
   .pfbtn.next:hover{background:var(--accent2);color:#fff}
   @media(prefers-reduced-motion:reduce){.fullpage{scroll-behavior:auto}}
   .fp-inner{max-width:1060px;margin:0 auto;padding:28px 22px 60px}
