@@ -630,7 +630,8 @@ L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_L
 map.createPane("linesPane"); map.getPane("linesPane").style.zIndex=350;  // under markers (overlayPane=400)
 const cv=L.canvas({padding:.5,tolerance:6});
 const lineCv=L.canvas({padding:.5,pane:"linesPane"});
-const stopLayer=L.layerGroup(), liveLayer=L.layerGroup(), lineLayer=L.layerGroup();
+const stopLayer=L.layerGroup(), liveLayer=L.layerGroup(), lineLayer=L.layerGroup(),
+      focusLineLayer=L.layerGroup();
 let linesOn=true;
 function drawLines(){
   lineLayer.clearLayers();
@@ -638,28 +639,37 @@ function drawLines(){
   for(const rid in SHAPES){const e=SHAPES[rid];
     e.lines.forEach(poly=>L.polyline(poly,{renderer:lineCv,color:e.c,weight:1.5,opacity:.55}).addTo(lineLayer));}
 }
+// when a single route is focused, trace its line boldly over the dimmed city
+function highlightLine(rid){
+  focusLineLayer.clearLayers();
+  const e=rid&&SHAPES[rid]; if(!e)return;
+  e.lines.forEach(poly=>{
+    L.polyline(poly,{renderer:lineCv,color:"#2a2418",weight:5,opacity:.28}).addTo(focusLineLayer);
+    L.polyline(poly,{renderer:lineCv,color:e.c||"#2850ad",weight:2.6,opacity:.95}).addTo(focusLineLayer);});
+}
 const stopById={}; DATA.stops_geo.forEach(s=>stopById[s.stop_id]=s);
 function stopRadius(hasE){const z=map.getZoom(); const s=z>=15?1.35:z>=13?1.0:z>=12?0.78:0.6;
   return (hasE?3.2:2.0)*s;}
-let curStops=null;
-function drawStops(list){
-  curStops=list;
+let curStops=null, focusSet=null, _focusing=false;
+function drawStops(list,focus){
+  curStops=list; focusSet=focus||null;
   stopLayer.clearLayers();
   list.forEach(s=>{const c=colStopE(s);const he=hasEwt(stopVal(s));const thin=s.n_headways<THIN_N;
+    const inF=!focusSet||focusSet.has(s.stop_id); const baseR=stopRadius(he);
     const m=L.circleMarker([s.lat,s.lon],
-      {renderer:cv,radius:stopRadius(he),weight:.6,color:"#2a2418",opacity:he?.5:.28,
-       fillColor:"#000",fillOpacity:he?(thin?.62:.92):.5});
-    m._col=c; m._stopId=s.stop_id; m._he=he;
+      {renderer:cv,radius:inF?baseR:Math.max(.5,baseR*.55),weight:inF?.6:0,color:"#2a2418",
+       opacity:inF?(he?.5:.28):0,fillColor:"#000",fillOpacity:inF?(he?(thin?.62:.92):.5):.14});
+    m._col=c; m._stopId=s.stop_id; m._he=he; m._inF=inF;
     m.on("click",()=>openStopDetail(s.stop_id));
     m.addTo(stopLayer);});
-  // canvas needs explicit colours (CSS vars don't resolve)
-  stopLayer.eachLayer(m=>m.setStyle({fillColor:m._col==="var(--nodata)"?"#30291c":m._col}));
+  // canvas needs explicit colours (CSS vars don't resolve); out-of-focus dots ghost to warm grey
+  stopLayer.eachLayer(m=>m.setStyle({fillColor:m._inF?(m._col==="var(--nodata)"?"#30291c":m._col):"#9a8f78"}));
 }
 // progressive disclosure: dots grow as you zoom in, stay quiet when zoomed out
 map.on("zoomend",()=>{ if(page!=="map")return;
-  stopLayer.eachLayer(m=>m.setRadius(stopRadius(m._he))); });
+  stopLayer.eachLayer(m=>{const r=stopRadius(m._he); m.setRadius(m._inF?r:Math.max(.5,r*.55));}); });
 drawStops(DATA.stops_geo);
-drawLines(); map.addLayer(lineLayer);
+drawLines(); map.addLayer(lineLayer); map.addLayer(focusLineLayer);
 
 const panel=document.getElementById("panel"),legend=document.getElementById("legend");
 const pEye=document.getElementById("pEye"),pTitle=document.getElementById("pTitle"),
@@ -734,7 +744,10 @@ function setPage(p){
   show(document.getElementById("pagePredict"),p==="predict","block");
   if(p!=="live"){stopLive();}
   if(p==="map"){ map.hasLayer(liveLayer)&&map.removeLayer(liveLayer);
-    if(!map.hasLayer(stopLayer))map.addLayer(stopLayer); pageMap(); }
+    if(!map.hasLayer(stopLayer))map.addLayer(stopLayer);
+    if(!_focusing && focusSet){ focusLineLayer.clearLayers(); drawStops(DATA.stops_geo,null);
+      if(linesOn && !map.hasLayer(lineLayer))map.addLayer(lineLayer); }
+    pageMap(); }
   if(p==="live"){ map.hasLayer(stopLayer)&&map.removeLayer(stopLayer);
     if(!map.hasLayer(liveLayer))map.addLayer(liveLayer); pageLive(); }
   if(p==="home"){renderHome();}
@@ -781,7 +794,7 @@ function mapChrome(){
        <label style="display:flex;align-items:center;gap:6px;margin-top:8px;cursor:pointer;color:var(--txt)"><input type="checkbox" id="lineTog" ${linesOn?"checked":""}> route-line network</label>`;
   const lt=document.getElementById("lineTog"); if(lt)lt.addEventListener("change",e=>{linesOn=e.target.checked;drawLines();});
   legend.querySelectorAll(".metricTog button").forEach(b=>b.addEventListener("click",()=>{
-    mapMetric=b.dataset.m; drawStops(curStops||DATA.stops_geo); mapChrome(); renderWorst();}));
+    mapMetric=b.dataset.m; drawStops(curStops||DATA.stops_geo, focusSet); mapChrome(); renderWorst();}));
   pEye.innerHTML="NYC Bus Reliability "+vbadge;
   if(wait){
     pTitle.innerHTML = cityWait!=null
@@ -1039,11 +1052,15 @@ function renderRoutes(){
 }
 function focusRoute(rid){
   const sub=DATA.stops_geo.filter(s=>s.routes.includes(rid)); if(!sub.length)return;
-  setPage("map"); drawStops(sub);
+  _focusing=true; setPage("map"); _focusing=false;
+  // keep the whole city on screen, but dim everything except this route's stops
+  drawStops(DATA.stops_geo, new Set(sub.map(s=>s.stop_id)));
+  if(map.hasLayer(lineLayer))map.removeLayer(lineLayer);  // hide the full network so the one route reads
+  highlightLine(rid);
   map.fitBounds(L.latLngBounds(sub.map(s=>[s.lat,s.lon])).pad(.12));
   const r=DATA.routes.find(x=>x.route_id===rid);
   pEye.textContent="Route"; pTitle.textContent=rid+(r&&r.long_name?" — "+r.long_name:"");
-  pDesc.textContent=(r&&hasEwt(r.ewt)?`Excess wait ${ewtLabel(r.ewt)} (scheduled every ${r.sched_mean_hw?r.sched_mean_hw.toFixed(0):"—"} min, actually ${r.obs_mean_hw?r.obs_mean_hw.toFixed(0):"—"}). `:"")+`${sub.length} stops shown. Click “Map” to reset.`;
+  pDesc.textContent=(r&&hasEwt(r.ewt)?`Excess wait ${ewtLabel(r.ewt)} (scheduled every ${r.sched_mean_hw?r.sched_mean_hw.toFixed(0):"—"} min, actually ${r.obs_mean_hw?r.obs_mean_hw.toFixed(0):"—"}). `:"")+`${sub.length} stops shown, rest of the city dimmed. Click “Map” to reset.`;
   pbody.innerHTML=`<div class="count">${sub.length} stops on ${rid}, worst excess wait first</div>`+
     sub.slice().sort((a,b)=>(hasEwt(b.ewt)?b.ewt:-99)-(hasEwt(a.ewt)?a.ewt:-99)).map((s,i)=>`<div class="row" data-stop="${s.stop_id}">
       <div class="rk">${i+1}</div><div><div class="nm">${s.name||('Stop '+s.stop_id)}</div>
