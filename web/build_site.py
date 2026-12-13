@@ -201,6 +201,27 @@ TEMPLATE = r"""<!DOCTYPE html>
   .valband .vn{font-size:34px;font-weight:800;color:var(--good);letter-spacing:-.02em;line-height:1}
   .valband .vl{font-size:11px;color:var(--muted);margin-top:4px}
   .valband .vtxt{font-size:14px;line-height:1.6;color:var(--muted)} .valband .vtxt b{color:var(--txt)}
+  /* Your Bus */
+  .ybcard{max-width:760px;margin:22px auto 0}
+  .ybverdict{font-size:19px;line-height:1.6;margin:4px 0 8px} .ybverdict b{color:var(--txt)}
+  .ybmeta{font-size:12px;color:var(--muted);margin-bottom:8px}
+  .todwrap{display:flex;gap:10px;align-items:flex-end;height:84px;margin:6px 0}
+  .todcol{flex:1;text-align:center;display:flex;flex-direction:column;justify-content:flex-end;gap:3px}
+  .todbar{border-radius:4px 4px 0 0;min-height:8px;transition:height .5s cubic-bezier(.2,.7,.2,1)}
+  .todv{font-size:12px;font-weight:700;color:var(--txt)} .todk{font-size:11px;color:var(--muted)}
+  .ybstops{display:grid;gap:6px;margin:6px 0}
+  .ybstop{display:flex;justify-content:space-between;align-items:center;gap:12px;background:var(--chip);
+    border:1px solid var(--line);border-radius:10px;padding:9px 13px}
+  .ybsn{font-size:14px;min-width:0} .ybsn .muted{font-size:12px}
+  .ybse{font-weight:800;font-size:15px;white-space:nowrap}
+  .obsnote{font-size:12px;color:var(--muted);margin-top:12px}
+  /* Prediction feature-importance bars */
+  .fiwrap{display:grid;gap:7px;max-width:620px;margin:6px 0}
+  .firow{display:grid;grid-template-columns:200px 1fr;gap:12px;align-items:center}
+  .fik{font-size:13px;color:var(--txt);text-align:right}
+  .fibar{background:var(--chip);border-radius:6px;height:16px;overflow:hidden}
+  .fifill{height:100%;background:linear-gradient(90deg,var(--accent2),var(--accent));border-radius:6px;transition:width .6s cubic-bezier(.2,.7,.2,1)}
+  @media(max-width:620px){.firow{grid-template-columns:120px 1fr}.fik{font-size:11px}}
   .ov-hero{margin:0 0 20px}
   .eyebrow{color:var(--accent);font-size:12px;font-weight:700;letter-spacing:.1em;text-transform:uppercase}
   .ov-hero h1{font-size:46px;margin:7px 0 10px;letter-spacing:-.03em;line-height:1.02}
@@ -248,8 +269,10 @@ TEMPLATE = r"""<!DOCTYPE html>
   <div class="logo"><span>BUS</span><span class="b">INDEX</span></div>
   <nav>
     <button data-page="map" class="active">Map</button>
+    <button data-page="yourbus">Your Bus</button>
     <button data-page="live">Live</button>
     <button data-page="routes">Routes</button>
+    <button data-page="predict">Prediction</button>
     <button data-page="overview">Overview</button>
     <button data-page="methods">Methods</button>
   </nav>
@@ -272,6 +295,9 @@ TEMPLATE = r"""<!DOCTYPE html>
   </div>
   <div class="pbody" id="pbody"></div>
 </aside>
+
+<section class="fullpage" id="pageYourbus"><div class="fp-inner" id="yourbusBody"></div></section>
+<section class="fullpage" id="pagePredict"><div class="fp-inner about" id="predictBody"></div></section>
 
 <section class="fullpage" id="pageOverview"><div class="fp-inner about" id="overviewBody"></div></section>
 
@@ -475,6 +501,8 @@ function setPage(p){
   show(document.getElementById("pageOverview"),p==="overview","block");
   show(document.getElementById("pageRoutes"),p==="routes","block");
   show(document.getElementById("pageMethods"),p==="methods","block");
+  show(document.getElementById("pageYourbus"),p==="yourbus","block");
+  show(document.getElementById("pagePredict"),p==="predict","block");
   if(p!=="live"){stopLive();}
   if(p==="map"){ map.hasLayer(liveLayer)&&map.removeLayer(liveLayer);
     if(!map.hasLayer(stopLayer))map.addLayer(stopLayer); pageMap(); }
@@ -483,6 +511,8 @@ function setPage(p){
   if(p==="overview"){renderOverview(); fadePage("pageOverview"); markReveal("pageOverview","h2,.stat,.findings li,.lb,.ov-foot");}
   if(p==="routes"){renderRoutes(); fadePage("pageRoutes"); markReveal("pageRoutes",".rwrap,.rfoot,.count");}
   if(p==="methods"){renderMethods(); fadePage("pageMethods"); markReveal("pageMethods","h1,.lede,h3,.hero,.eg,ul.warn,.kv,p");}
+  if(p==="yourbus"){renderYourbus(); fadePage("pageYourbus");}
+  if(p==="predict"){renderPredict(); fadePage("pagePredict"); markReveal("pagePredict","h1,.lede,h3,.hero,.stat,.eg,p");}
   if(mapPages)setTimeout(()=>map.invalidateSize(),60);
 }
 document.querySelectorAll("nav button").forEach(b=>b.addEventListener("click",()=>setPage(b.dataset.page)));
@@ -948,6 +978,145 @@ function renderMethods(){
        original data. Not affiliated with the MTA.</p>`;
 }
 
+/* ===================== Your Bus (search → one route's verdict) ===================== */
+let _stopName=null, _routeStops=null;
+function buildBusIndex(){
+  if(_stopName) return;
+  _stopName={}; (DATA.stops_geo||[]).forEach(s=>{_stopName[s.stop_id]=s.name;});
+  _routeStops={};
+  const sd=DATA.stop_detail||{};
+  for(const sid in sd){ sd[sid].forEach(e=>{
+    (_routeStops[e.r]=_routeStops[e.r]||[]).push({stop_id:sid, name:_stopName[sid]||sid, to:e.to, hw:e.hw, cv:e.cv, n:e.n, e:e.e});
+  });}
+}
+const PORDER=["AM peak","Midday","PM peak","Evening","Night"];
+const awtP=p=>(p&&p.obs_hw!=null)?(p.obs_hw/2)*(1+p.cv*p.cv):null;
+function renderYourbus(){
+  buildBusIndex();
+  const body=document.getElementById("yourbusBody");
+  const awts=DATA.routes.map(r=>r.awt).filter(x=>x!=null).sort((a,b)=>a-b);
+  body.innerHTML=`
+    <div class="ov-hero" style="text-align:center">
+      <div class="eyebrow">the one question everyone actually asks</div>
+      <h1>How bad is <span style="color:var(--accent)">your</span> bus?</h1>
+      <p class="lede" style="margin:0 auto;max-width:640px">Type your route — M15, B41, Bx12, Q58, SIM4 — and get a plain verdict
+         from ${fmt(T.rows)} recorded arrivals: how long you really wait, how that compares to the schedule, and when it's worst.</p>
+      <div class="mapfind" style="justify-content:center;margin-top:16px">
+        <input id="ybSearch" class="search" style="max-width:360px;font-size:17px" placeholder="Your bus route…" list="ybList" autocomplete="off" autofocus>
+      </div>
+      <datalist id="ybList">${DATA.routes.map(r=>`<option value="${r.route_id}">${r.long_name||""}</option>`).join("")}</datalist>
+      <div id="ybChips" style="margin-top:12px;font-size:13px;color:var(--muted)"></div>
+    </div>
+    <div id="ybReport"></div>`;
+  // quick-pick chips: a couple of the worst + a well-known route
+  const worst=[...DATA.routes].filter(r=>r.awt!=null).sort((a,b)=>b.awt-a.awt).slice(0,3).map(r=>r.route_id);
+  document.getElementById("ybChips").innerHTML="try: "+["M15","B41",...worst].filter((v,i,a)=>a.indexOf(v)===i).slice(0,5)
+    .map(x=>`<a class="ybchip" data-r="${x}" style="color:var(--accent);cursor:pointer;margin:0 5px">${x}</a>`).join("·");
+  const go=q=>{q=(q||"").trim().toUpperCase(); if(!q)return;
+    const r=DATA.routes.find(x=>x.route_id.toUpperCase()===q)||DATA.routes.find(x=>x.route_id.toUpperCase().startsWith(q));
+    if(r) ybShow(r,awts); else document.getElementById("ybReport").innerHTML=`<p class="count" style="text-align:center">No route called "${q}". Try the number as the MTA writes it — M15, Bx12, Q58.</p>`;};
+  const inp=document.getElementById("ybSearch");
+  inp.addEventListener("change",()=>go(inp.value)); inp.addEventListener("keydown",e=>{if(e.key==="Enter")go(inp.value);});
+  document.querySelectorAll("#ybChips .ybchip").forEach(a=>a.addEventListener("click",()=>{inp.value=a.dataset.r;go(a.dataset.r);}));
+}
+function ybShow(r, awts){
+  const rep=document.getElementById("ybReport");
+  const thin=r.n_headways<THIN_N*4;
+  const pct = (r.awt!=null && awts.length) ? Math.round(100*awts.filter(x=>x<r.awt).length/awts.length) : null;
+  const hasSched = r.ewt!=null && r.sched_mean_hw;
+  // verdict
+  let verdict;
+  if(r.awt==null){ verdict=`We don't have enough scheduled-service data to score the <b>${r.route_id}</b>.`; }
+  else {
+    verdict=`On the <b>${r.route_id}</b> you wait about <b style="color:var(--accent)">${r.awt.toFixed(0)} min</b> at the stop`+
+      (pct!=null?` — longer than <b>${pct}%</b> of NYC routes`:"")+`.`;
+    if(hasSched) verdict+=` The schedule promises a bus every <b>${r.sched_mean_hw.toFixed(0)} min</b>, but they actually come every
+      <b>${r.obs_mean_hw.toFixed(0)}</b> and bunch (${(r.avg_cv*100).toFixed(0)}% irregular) — about <b>${r.ewt>0?"+":""}${r.ewt.toFixed(0)} min</b> more waiting than promised.`;
+    else verdict+=` This route has no complete published schedule, so we show the observed wait only.`;
+  }
+  // time of day
+  const per=r.periods||{};
+  const vals=PORDER.map(k=>({k, a:awtP(per[k]), n:per[k]?per[k].n:0})).filter(x=>x.a!=null);
+  const mx=Math.max(1,...vals.map(x=>x.a)); const worstP=vals.slice().sort((a,b)=>b.a-a.a)[0];
+  const tod=vals.length?`<h3>When it's worst</h3>
+    <div class="todwrap">${vals.map(x=>`<div class="todcol">
+      <div class="todbar" style="height:${Math.round(8+58*x.a/mx)}px;background:${colWaitAbs(x.a)}"></div>
+      <div class="todv">${x.a.toFixed(0)}</div><div class="todk">${x.k.replace(" peak","")}</div></div>`).join("")}</div>
+    <p class="count">Typical wait (min) by time of day. ${worstP?`Worst around <b>${worstP.k}</b> (~${worstP.a.toFixed(0)} min).`:""}</p>`:"";
+  // stops on this route, worst first, sample-gated
+  const stops=(_routeStops[r.route_id]||[]).filter(s=>s.n>=200);
+  stops.sort((a,b)=>(b.e??-9)-(a.e??-9));
+  const top=stops.slice(0,12);
+  const stopList=top.length?`<h3>Toughest stops on the ${r.route_id}</h3>
+    <div class="ybstops">${top.map(s=>`<div class="ybstop">
+      <div class="ybsn"><b>${s.name}</b><span class="muted"> → ${s.to}</span></div>
+      <div class="ybse" style="color:${colWaitAbs((s.hw/2)*(1+s.cv*s.cv))}">${s.e!=null?(s.e>0?"+":"")+s.e.toFixed(0)+" min":"—"}</div></div>`).join("")}</div>
+    <p class="count">Stops with ≥200 observed arrivals, worst excess wait first.</p>`
+    :`<p class="count">Not enough per-stop data on this route to rank its stops.</p>`;
+  rep.innerHTML=`
+    <div class="ybcard">
+      <div class="eyebrow">${r.long_name||""}</div>
+      <p class="ybverdict">${verdict}</p>
+      <div class="ybmeta">${thin?`<span class="samp thin">based on ${kfmt(r.n_headways)} arrivals — thinner sample, read as approximate</span>`:`based on <b>${kfmt(r.n_headways)}</b> recorded arrivals`}</div>
+      ${tod}
+      ${stopList}
+      <p class="obsnote">These are bus-arrival patterns, not counts of riders. A stop with few buses has a smaller, noisier sample. See <a id="ybMethods" style="color:var(--accent);cursor:pointer">Methods</a>.</p>
+    </div>`;
+  const m=document.getElementById("ybMethods"); if(m)m.addEventListener("click",()=>setPage("methods"));
+  rep.querySelectorAll(".ybstop").length; // noop
+}
+
+/* ===================== Prediction (the honest model) ===================== */
+function renderPredict(){
+  const body=document.getElementById("predictBody");
+  const P=DATA.predictor;
+  if(!P){ body.innerHTML=`<h1>Prediction</h1><p class="lede">The wait-prediction model is trained offline; its scorecard
+     wasn't bundled into this build. Run <code>python model/predict_wait.py</code> and rebuild to see it here.</p>`; return; }
+  const mae=P.mae_min||{}, fi=P.feature_importance||{};
+  const impPct=P.improvement_vs_mean_pct;
+  const fiMax=Math.max(...Object.values(fi),0.001);
+  const nice={sched_hw:"scheduled frequency",hour:"hour of day",n_stops:"route length (stops)",norm_seq:"how far along the route",route_type:"route type (local/SBS/express)",borough:"borough",dow:"day of week"};
+  body.innerHTML=`
+    <div class="ov-hero"><div class="eyebrow">layer 3 · a model, kept honest</div>
+      <h1>Can we predict your wait — from structure alone?</h1>
+      <p class="lede">Not from a crystal ball, and not by peeking at the answer. The model sees only things you could know
+         <em>without</em> watching a stop — the schedule, the route's shape, the hour, the day — and tries to predict the wait
+         riders actually get. The test: predict routes it has <b>never seen</b>, and beat two dumb baselines. If it can't, this
+         page says so.</p></div>
+    <div class="hero">
+      <div class="stat hl"><div class="big">${mae.model!=null?mae.model.toFixed(2):"—"}<span style="font-size:15px"> min</span></div>
+        <div class="lbl">average error predicting<br>unseen routes</div></div>
+      <div class="stat"><div class="big">${mae.baseline_global_mean!=null?mae.baseline_global_mean.toFixed(2):"—"}<span style="font-size:15px"> min</span></div>
+        <div class="lbl">naïve baseline<br>(just guess the average)</div></div>
+      <div class="stat"><div class="big" style="color:${impPct>0?'var(--good)':'var(--bad)'}">${impPct>0?"−":"+"}${Math.abs(impPct).toFixed(0)}%</div>
+        <div class="lbl">error vs that baseline<br>(lower is better)</div></div>
+      <div class="stat"><div class="big">${P.n_routes}</div><div class="lbl">routes · ${kfmt(P.n_cells)} cells<br>cross-validated</div></div>
+    </div>
+    <p class="${P.beats_both_baselines?'eg':'warn'}" ${P.beats_both_baselines?'style="border-color:#214a37;background:#11201a"':''}>
+      <b>${P.beats_both_baselines?"The honest verdict: real, but modest.":"The honest verdict: it does NOT beat the baseline."}</b>
+      ${P.beats_both_baselines
+        ? `On routes it never trained on, the model's typical error is <b>${mae.model.toFixed(2)} min</b> — about <b>${impPct.toFixed(0)}% lower</b>
+           than simply guessing the citywide average, and <b>${P.improvement_vs_schedule_pct.toFixed(0)}% lower</b> than assuming the
+           timetable is kept. That's genuine skill from structure alone, not a fluke — but it's a modest edge, not fortune-telling, and
+           I'm not going to dress it up as more.`
+        : `It failed to beat guessing the average, so I'm not shipping it as a predictor. Reporting that is the point.`}</p>
+    <h3>What actually drives the prediction</h3>
+    <div class="fiwrap">${Object.entries(fi).map(([k,v])=>`<div class="firow">
+       <div class="fik">${nice[k]||k}</div>
+       <div class="fibar"><div class="fifill" style="width:${Math.round(100*v/fiMax)}%"></div></div></div>`).join("")}</div>
+    <p class="count">How much each factor matters (permutation importance). Hour of day, route length, and <b>day of week</b> lead;
+       "how far along the route" confirms bunching compounds downstream.</p>
+    <h3>Why no "time of year" or trend</h3>
+    <p>My recording coverage drifted over the 120 days, so any date or season feature would teach the model the recorder's
+       behaviour, not the buses'. It's deliberately excluded — the same confound that stopped me publishing a trend
+       (see <a id="pMethods" style="color:var(--accent);cursor:pointer">Methods</a>).</p>
+    <p class="eg"><b>How it could be truly tested going forward.</b> Everything above is validated on held-out routes, not the future.
+       The honest forward test is a <i>shadow</i> run: let the recorder keep collecting, have the model predict in advance, and score
+       those predictions against what actually happens — exactly how a serious delay model proves itself. The pieces are saved
+       (<code>model/out/predictor.joblib</code>) so that test can run.</p>`;
+  const pm=document.getElementById("pMethods"); if(pm)pm.addEventListener("click",()=>setPage("methods"));
+}
+
 if(STATIC){
   // no backend on the static build: drop the Live tab entirely so nothing hits /api/
   const lb=document.querySelector('nav button[data-page="live"]'); if(lb)lb.remove();
@@ -988,6 +1157,9 @@ def main() -> None:
     val_path = ROOT / "metric" / "out" / "mta_validation.json"
     if val_path.exists():
         data["validation"] = json.loads(val_path.read_text())
+    pred_path = ROOT / "model" / "out" / "predictor_report.json"
+    if pred_path.exists():
+        data["predictor"] = json.loads(pred_path.read_text())
     shapes_path = ROOT / "metric" / "out" / "route_shapes.json"
     shapes = json.loads(shapes_path.read_text()) if shapes_path.exists() else {}
     html = (TEMPLATE

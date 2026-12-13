@@ -11,3 +11,4 @@ matplotlib>=3.7
 # Web app (Milestone 5): the live Bus Index API + UI backend.
 fastapi>=0.110
 uvicorn[standard]>=0.29
+scikit-learn>=1.3

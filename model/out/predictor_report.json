@@ -1,0 +1,33 @@
+{
+  "n_cells": 37861,
+  "n_routes": 312,
+  "target": "typical rider wait (min), (H/2)(1+CV^2), capped at 60",
+  "validation": "GroupKFold by route_id (whole routes held out)",
+  "features": [
+    "sched_hw",
+    "hour",
+    "n_stops",
+    "norm_seq",
+    "route_type",
+    "borough",
+    "dow"
+  ],
+  "mae_min": {
+    "model": 1.87,
+    "baseline_schedule_kept": 8.32,
+    "baseline_global_mean": 2.09
+  },
+  "r2_vs_mean_model": 0.17,
+  "improvement_vs_schedule_pct": 77.5,
+  "improvement_vs_mean_pct": 10.2,
+  "beats_both_baselines": true,
+  "feature_importance": {
+    "hour": 0.527,
+    "n_stops": 0.353,
+    "dow": 0.341,
+    "sched_hw": 0.312,
+    "norm_seq": 0.251,
+    "borough": 0.227,
+    "route_type": 0.038
+  }
+}
