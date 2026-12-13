@@ -333,6 +333,12 @@ TEMPLATE = r"""<!DOCTYPE html>
   #homeBody{max-width:1120px;margin:0 auto;min-height:100%;background:var(--bg);
     box-shadow:0 0 0 1px #00000012, 0 2px 34px #0000000f}
   #pageHome_foot{max-width:1120px}
+  /* Your Bus: same "paper on a desk" framing — content column becomes the bright sheet */
+  #pageYourbus{background:#e3d9c3}
+  #pageYourbus .fp-inner{max-width:1120px;min-height:100%;background:var(--bg);
+    padding:28px 48px 60px;box-shadow:0 0 0 1px #00000012, 0 2px 34px #0000000f}
+  #pageYourbus_foot{max-width:1120px}
+  @media(max-width:560px){#pageYourbus .fp-inner{padding:24px 18px 48px}}
   .lead{max-width:1060px;margin:0 auto;padding:26px 22px 0}
   .leadwrap{display:grid;grid-template-columns:1fr 340px;gap:34px;align-items:stretch}
   .leadmain{min-width:0;display:flex;flex-direction:column}
