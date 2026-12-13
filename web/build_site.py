@@ -324,9 +324,11 @@ TEMPLATE = r"""<!DOCTYPE html>
   table.lg .rk{font-family:var(--mono);color:var(--muted);font-size:12px;width:30px}
   .lgfoot{display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-top:12px}
   .lgmore{font-family:var(--mono);font-size:12px;color:var(--accent);cursor:pointer;background:none;border:0;padding:6px 0}
-  .filterbar{display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap;margin:6px 0 2px;
-    border-top:1px solid var(--line);border-bottom:1px solid var(--line);padding:4px 0}
-  .fgroup{display:flex;flex-wrap:wrap;gap:1px}
+  .filterbar{display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap;margin:6px 0 0;
+    border-top:1px solid var(--line);padding:4px 0}
+  .filterbar.nb{border-top:0;border-bottom:1px solid var(--line);margin:0 0 2px;padding-top:0}
+  .fgroup{display:flex;flex-wrap:wrap;gap:1px;align-items:center}
+  .flabel{font-family:var(--mono);font-size:10px;text-transform:uppercase;letter-spacing:.1em;color:var(--muted);margin-right:7px}
   .fbtn{background:none;border:0;border-bottom:2px solid transparent;color:var(--muted);font-family:var(--mono);
     font-size:11.5px;text-transform:uppercase;letter-spacing:.05em;padding:6px 9px;cursor:pointer}
   .fbtn:hover{color:var(--txt)} .fbtn.on{color:var(--txt);border-bottom-color:var(--accent)}
@@ -1080,7 +1082,16 @@ function bullet(rid,big){ return `<span class="bul ${busClass(rid)}${big?' lg':'
 function median(a){ if(!a.length)return null; const s=[...a].sort((x,y)=>x-y); const m=s.length>>1;
   return s.length%2?s[m]:(s[m-1]+s[m])/2; }
 const BOROS=[{k:"all",n:"All"},{k:"mn",n:"Manhattan"},{k:"bx",n:"Bronx"},{k:"bk",n:"Brooklyn"},{k:"qn",n:"Queens"},{k:"si",n:"Staten Island"}];
-let _homeN=14, _homeBoro="all", _homeQ="", _homeFocus=false;
+const HW=r=>r.sched_mean_hw!=null?r.sched_mean_hw:1e9;   // unknown schedule sorts last
+const SORTS=[
+  {k:"worst", n:"Worst service", f:(a,b)=>b.ewt-a.ewt},
+  {k:"best",  n:"Best service",  f:(a,b)=>a.ewt-b.ewt},
+  {k:"wait",  n:"Longest wait",  f:(a,b)=>b.awt-a.awt},
+  {k:"freq",  n:"Most frequent", f:(a,b)=>HW(a)-HW(b)},
+  {k:"infreq",n:"Least frequent",f:(a,b)=>HW(b)-HW(a)},
+  {k:"bunch", n:"Most bunching", f:(a,b)=>b.avg_cv-a.avg_cv},
+];
+let _homeN=14, _homeBoro="all", _homeSort="worst", _homeQ="", _homeFocus=false;
 function renderHome(){
   const body=document.getElementById("homeBody");
   const scored=DATA.routes.filter(r=>r.awt!=null);
@@ -1099,7 +1110,8 @@ function renderHome(){
   const match=r=>!qs||(r.route_id+" "+(r.long_name||"")).toLowerCase().includes(qs);
   const scoredB=scored.filter(inBoro);
   const dist={A:0,B:0,C:0,D:0,F:0}; scoredB.forEach(r=>{const g=gradeOf(r.ewt); if(g)dist[g]++;});
-  const worst=[...scoredB].filter(r=>r.ewt!=null).sort((a,b)=>b.ewt-a.ewt);
+  const sortDef=SORTS.find(s=>s.k===_homeSort)||SORTS[0];
+  const worst=[...scoredB].filter(r=>r.ewt!=null).sort(sortDef.f);
   const shown=qs?worst.filter(match):worst.slice(0,_homeN);
   // "most reliable" = frequent AND schedule-faithful (a sparse express route that just
   // matches its thin timetable isn't a 'good' bus to a rider), so gate on frequency.
@@ -1116,15 +1128,19 @@ function renderHome(){
       <td class="l">${bullet(r.route_id)}</td>
       <td class="l rt">${r.long_name||""}</td>
       <td class="gcell grade g-${g}">${g}</td>
+      <td class="num muted">${r.sched_mean_hw!=null?r.sched_mean_hw.toFixed(0)+"m":"—"}</td>
       <td class="num">${r.awt.toFixed(0)}<span class="muted" style="font-size:11px"> min</span></td>
       <td class="num" style="color:${r.ewt>tC?'var(--bad)':'inherit'}">${r.ewt>0?"+":""}${r.ewt.toFixed(1)}</td>
       <td class="num muted">${(r.avg_cv*100).toFixed(0)}%</td></tr>`; }).join("")
-    :`<tr><td colspan="7" class="l muted" style="padding:16px">No routes match "${_homeQ}"${_homeBoro!=="all"?" in "+BOROS.find(b=>b.k===_homeBoro).n:""}.</td></tr>`;
+    :`<tr><td colspan="8" class="l muted" style="padding:16px">No routes match "${_homeQ}"${_homeBoro!=="all"?" in "+BOROS.find(b=>b.k===_homeBoro).n:""}.</td></tr>`;
   const distStrip=["A","B","C","D","F"].map(g=>`<span class="grade g-${g}" style="font-size:14px">${g}</span><span class="mono" style="font-size:12px;color:var(--muted)"> ${dist[g]}</span>`).join('<span style="color:var(--line);margin:0 9px">/</span>');
   const boroName=_homeBoro==="all"?"Citywide":BOROS.find(b=>b.k===_homeBoro).n;
+  const sortTabs=SORTS.map(s=>`<button class="fbtn ${_homeSort===s.k?'on':''}" data-sort="${s.k}">${s.n}</button>`).join("");
+  const boroTabs=BOROS.map(b=>`<button class="fbtn ${_homeBoro===b.k?'on':''}" data-boro="${b.k}">${b.n}</button>`).join("");
   const filterbar=`<div class="filterbar">
-      <div class="fgroup">${BOROS.map(b=>`<button class="fbtn ${_homeBoro===b.k?'on':''}" data-boro="${b.k}">${b.n}</button>`).join("")}</div>
-      <input id="homeSearch" class="fsearch" placeholder="filter routes…" value="${_homeQ.replace(/"/g,'&quot;')}" autocomplete="off"></div>`;
+      <div class="fgroup"><span class="flabel">Sort</span>${sortTabs}</div>
+      <input id="homeSearch" class="fsearch" placeholder="filter routes…" value="${_homeQ.replace(/"/g,'&quot;')}" autocomplete="off"></div>
+    <div class="filterbar nb"><div class="fgroup"><span class="flabel">Borough</span>${boroTabs}</div></div>`;
   body.innerHTML=`
     <div class="lead">
       <div class="kicker">Bus Index · an independent reliability record · ${S.days} days of NYC buses</div>
@@ -1149,11 +1165,12 @@ function renderHome(){
     <hr class="rule">
     <div class="league">
       <div class="lghead"><h2>The league table</h2>
-        <span class="source" style="margin:0">worst service first · graded A–F</span></div>
+        <span class="source" style="margin:0">${sortDef.n.toLowerCase()} first · graded A–F</span></div>
       ${filterbar}
       <div class="source" style="margin:2px 0 6px">${boroName} spread: ${distStrip} · ${scoredB.length} routes</div>
       <table class="lg"><thead><tr>
         <th class="l">#</th><th class="l">Route</th><th class="l">Line</th><th>Grade</th>
+        <th title="scheduled minutes between buses">Sched</th>
         <th>Typical&nbsp;wait</th><th>Excess</th><th>Bunching</th></tr></thead>
       <tbody>${rows}</tbody></table>
       <div class="lgfoot">
@@ -1175,7 +1192,8 @@ function renderHome(){
   body.querySelectorAll("table.lg tbody tr[data-route]").forEach(tr=>tr.addEventListener("click",()=>focusRoute(tr.dataset.route)));
   body.querySelectorAll(".bestcard").forEach(c=>c.addEventListener("click",()=>focusRoute(c.dataset.route)));
   body.querySelectorAll(".lk").forEach(a=>a.addEventListener("click",()=>setPage(a.dataset.go)));
-  body.querySelectorAll(".fbtn").forEach(b=>b.addEventListener("click",()=>{_homeBoro=b.dataset.boro;_homeN=14;_homeFocus=false;renderHome();}));
+  body.querySelectorAll(".fbtn[data-boro]").forEach(b=>b.addEventListener("click",()=>{_homeBoro=b.dataset.boro;_homeN=14;_homeFocus=false;renderHome();}));
+  body.querySelectorAll(".fbtn[data-sort]").forEach(b=>b.addEventListener("click",()=>{_homeSort=b.dataset.sort;_homeN=14;_homeFocus=false;renderHome();}));
   const si=document.getElementById("homeSearch");
   if(si){ si.addEventListener("input",()=>{_homeQ=si.value;_homeFocus=true;renderHome();});
     if(_homeFocus){si.focus();si.setSelectionRange(si.value.length,si.value.length);} }
