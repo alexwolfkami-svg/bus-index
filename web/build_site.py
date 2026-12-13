@@ -263,6 +263,14 @@ TEMPLATE = r"""<!DOCTYPE html>
   .dirfill{height:100%;display:flex;align-items:center;justify-content:flex-end;padding:0 9px;color:#fff;
     font-family:var(--mono);font-size:12px;font-weight:600;border-radius:6px;transition:width .5s cubic-bezier(.2,.7,.2,1)}
   @media(max-width:560px){.dirrow{grid-template-columns:120px 1fr;gap:8px}.dirlbl{font-size:11.5px}}
+  /* share button + best-time callout */
+  .ybshare{margin-left:12px;font-family:var(--sans);font-size:12px;color:var(--muted);cursor:pointer;
+    border:1px solid var(--line);border-radius:999px;padding:5px 12px;background:var(--bg);white-space:nowrap;
+    transition:border-color .12s,color .12s}
+  .ybshare:hover{border-color:var(--accent);color:var(--accent)}
+  .ybshare.ok{color:var(--good);border-color:var(--good)}
+  .ybbest{display:inline-block;margin:8px 0 2px;padding:6px 12px;border-radius:999px;
+    background:#1f7a3312;color:var(--good);font-size:13px;font-weight:600}
   /* rank context strip */
   .ybrank{display:flex;align-items:center;gap:16px;margin:12px 0 2px;padding:12px 16px;
     border:1px solid var(--line);border-radius:12px;background:var(--panel-solid)}
@@ -1360,7 +1368,7 @@ function renderHome(){
 }
 
 /* ===================== Your Bus (search → one route's verdict) ===================== */
-let _stopName=null, _routeStops=null;
+let _stopName=null, _routeStops=null, _ybGo=null;
 function buildBusIndex(){
   if(_stopName) return;
   _stopName={}; (DATA.stops_geo||[]).forEach(s=>{_stopName[s.stop_id]=s.name;});
@@ -1397,6 +1405,7 @@ function renderYourbus(){
     const r=DATA.routes.find(x=>x.route_id.toUpperCase()===q)||DATA.routes.find(x=>x.route_id.toUpperCase().startsWith(q));
     if(r) ybShow(r,awts); else document.getElementById("ybReport").innerHTML=`<p class="count" style="text-align:center">No route called "${q}". Try the number as the MTA writes it — M15, Bx12, Q58.</p>`;};
   const inp=document.getElementById("ybSearch");
+  _ybGo=q=>{ if(inp)inp.value=q; go(q); };
   inp.addEventListener("change",()=>go(inp.value)); inp.addEventListener("keydown",e=>{if(e.key==="Enter")go(inp.value);});
   document.querySelectorAll("#ybChips .ybchip").forEach(a=>a.addEventListener("click",()=>{inp.value=a.dataset.r;go(a.dataset.r);}));
 
@@ -1522,6 +1531,7 @@ function wireVsInput(a,awts){
 }
 function ybShow(r, awts){
   const rep=document.getElementById("ybReport");
+  try{ history.replaceState(null,"","#yourbus/"+encodeURIComponent(r.route_id)); }catch(e){}
   const thin=r.n_headways<THIN_N*4;
   const pct = (r.awt!=null && awts.length) ? Math.round(100*awts.filter(x=>x<r.awt).length/awts.length) : null;
   const hasSched = r.ewt!=null && r.sched_mean_hw;
@@ -1539,10 +1549,13 @@ function ybShow(r, awts){
   const per=r.periods||{};
   const vals=PORDER.map(k=>({k, a:awtP(per[k]), n:per[k]?per[k].n:0})).filter(x=>x.a!=null);
   const mx=Math.max(1,...vals.map(x=>x.a)); const worstP=vals.slice().sort((a,b)=>b.a-a.a)[0];
+  const bestP=vals.slice().sort((a,b)=>a.a-b.a)[0];
+  const bestNote=(bestP&&worstP&&bestP.k!==worstP.k)?`<div class="ybbest">✓ Best bet: <b>${bestP.k}</b> — about ${bestP.a.toFixed(0)} min</div>`:"";
   const tod=vals.length?`<h3>When it's worst</h3>
     <div class="todwrap">${vals.map(x=>`<div class="todcol">
       <div class="todbar" style="height:${Math.round(8+58*x.a/mx)}px;background:${colWaitAbs(x.a)}"></div>
       <div class="todv">${x.a.toFixed(0)}</div><div class="todk">${x.k.replace(" peak","")}</div></div>`).join("")}</div>
+    ${bestNote}
     <p class="count">Typical wait (min) by time of day. ${worstP?`Worst around <b>${worstP.k}</b> (~${worstP.a.toFixed(0)} min).`:""}</p>`:"";
   // stops on this route, worst first, sample-gated
   const stops=(_routeStops[r.route_id]||[]).filter(s=>s.n>=200);
@@ -1567,7 +1580,8 @@ function ybShow(r, awts){
   rep.innerHTML=`
     <div class="ybcard">
       <div class="ybhead">
-        <div class="ybhL">${bullet(r.route_id,true)}<div class="ybhnm">${r.long_name||""}</div></div>
+        <div class="ybhL">${bullet(r.route_id,true)}<div class="ybhnm">${r.long_name||""}</div>
+          <button class="ybshare" id="ybShare" title="Copy a shareable link to this route">🔗 Copy link</button></div>
         ${g?`<div class="ybgrade grade g-${g}" title="Grade, relative to all scored NYC routes">${g}</div>`:""}
       </div>
       ${r.awt!=null?`<div class="ybstat">
@@ -1588,6 +1602,13 @@ function ybShow(r, awts){
       <p class="obsnote">These are bus-arrival patterns, not counts of riders. A stop with few buses has a smaller, noisier sample. See <a id="ybMethods" style="color:var(--accent);cursor:pointer">Methods</a>.</p>
     </div>`;
   const m=document.getElementById("ybMethods"); if(m)m.addEventListener("click",()=>setPage("methods"));
+  const sh=document.getElementById("ybShare");
+  if(sh)sh.addEventListener("click",()=>{
+    const url=location.href;
+    const done=()=>{const t=sh.textContent; sh.textContent="✓ Copied"; sh.classList.add("ok"); setTimeout(()=>{sh.textContent=t;sh.classList.remove("ok");},1600);};
+    if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(url).then(done).catch(()=>{prompt("Copy this link:",url);});}
+    else prompt("Copy this link:",url);
+  });
   rep.querySelectorAll(".rkchip").forEach(a=>a.addEventListener("click",()=>{
     const r2=DATA.routes.find(x=>x.route_id===a.dataset.r);
     if(r2){const si=document.getElementById("ybSearch"); if(si)si.value=r2.route_id; ybShow(r2,awts);}
@@ -1675,7 +1696,17 @@ if(STATIC){
 }
 renderTicker();
 loadAlerts().catch(()=>{});   // populate the ticker's alert count at startup (no-op when STATIC)
-setPage("home");
+// deep-link router: #<page> or #yourbus/<route> opens that view on load / hash change
+function goYourbus(route){ setPage("yourbus"); if(route && _ybGo) _ybGo(route.toUpperCase()); }
+function routeFromHash(){
+  const h=(location.hash||"").replace(/^#/,""); if(!h) return false;
+  const i=h.indexOf("/"), pg=(i<0?h:h.slice(0,i)), arg=(i<0?"":h.slice(i+1));
+  if(pg==="yourbus" && arg){ goYourbus(decodeURIComponent(arg)); return true; }
+  if(PAGES.includes(pg)||pg==="overview"){ setPage(pg); return true; }
+  return false;
+}
+if(!routeFromHash()) setPage("home");
+window.addEventListener("hashchange",()=>{ routeFromHash(); });
 </script>
 </body>
 </html>
