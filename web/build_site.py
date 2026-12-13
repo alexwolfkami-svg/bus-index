@@ -328,6 +328,11 @@ TEMPLATE = r"""<!DOCTYPE html>
   .grade{font-family:var(--serif);font-weight:600;line-height:1;letter-spacing:-.01em}
   .g-A{color:#2e7d54}.g-B{color:#5c8a3a}.g-C{color:#b8860b}.g-D{color:#c56a1a}.g-F{color:#c0392b}
   /* lead story */
+  /* home reads as a bright "sheet" sitting on a slightly darker desk, so the middle pops */
+  #pageHome{background:#e3d9c3}
+  #homeBody{max-width:1120px;margin:0 auto;min-height:100%;background:var(--bg);
+    box-shadow:0 0 0 1px #00000012, 0 2px 34px #0000000f}
+  #pageHome_foot{max-width:1120px}
   .lead{max-width:1060px;margin:0 auto;padding:26px 22px 0}
   .leadwrap{display:grid;grid-template-columns:1fr 340px;gap:34px;align-items:stretch}
   .leadmain{min-width:0;display:flex;flex-direction:column}
