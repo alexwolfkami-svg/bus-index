@@ -194,6 +194,18 @@
   .valband .vl{font-size:11px;color:var(--muted);margin-top:4px}
   .valband .vtxt{font-size:14px;line-height:1.6;color:var(--muted)} .valband .vtxt b{color:var(--txt)}
   /* Your Bus */
+  .ybbrowse{max-width:860px;margin:30px auto 0}
+  .ybbrowse h3{font-family:var(--serif);font-weight:500;font-size:19px;text-align:center;margin:0 0 3px}
+  .ybbrowse .count{text-align:center;margin:0 auto 16px;max-width:560px}
+  .ybgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:11px}
+  .ybpick{display:flex;align-items:center;gap:10px;border:1px solid var(--line);border-radius:6px;
+    padding:11px 13px;cursor:pointer;background:var(--panel-solid);transition:border-color .12s,transform .12s,box-shadow .12s}
+  .ybpick:hover{border-color:var(--accent);transform:translateY(-1px);box-shadow:0 3px 10px #00000014}
+  .ybpick .ybpk-nm{font-size:12.5px;font-weight:500;line-height:1.25;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .ybpick .ybpk-w{margin-left:auto;font-family:var(--mono);font-weight:700;font-size:14px;white-space:nowrap}
+  .ybpick .ybpk-w .u{font-size:9.5px;font-weight:400;color:var(--muted);margin-left:1px}
+  @media(max-width:720px){.ybgrid{grid-template-columns:1fr 1fr}}
+  @media(max-width:460px){.ybgrid{grid-template-columns:1fr}}
   .ybcard{max-width:760px;margin:22px auto 0}
   .ybverdict{font-size:19px;line-height:1.6;margin:4px 0 8px} .ybverdict b{color:var(--txt)}
   .ybmeta{font-size:12px;color:var(--muted);margin-bottom:8px}
@@ -1300,6 +1312,23 @@ function renderYourbus(){
   const inp=document.getElementById("ybSearch");
   inp.addEventListener("change",()=>go(inp.value)); inp.addEventListener("keydown",e=>{if(e.key==="Enter")go(inp.value);});
   document.querySelectorAll("#ybChips .ybchip").forEach(a=>a.addEventListener("click",()=>{inp.value=a.dataset.r;go(a.dataset.r);}));
+
+  // ---- empty state: a browsable "start with a route" grid (fills the page before a search) ----
+  const byAwt=DATA.routes.filter(r=>r.awt!=null);
+  const pWorst=[...byAwt].sort((a,b)=>b.awt-a.awt).slice(0,3);
+  const iconic=["M15","B46","Bx12","Q58","M60+","B41"].map(id=>DATA.routes.find(r=>r.route_id.toUpperCase()===id.toUpperCase())).filter(Boolean);
+  const pBest=[...byAwt].filter(r=>r.sched_mean_hw&&r.sched_mean_hw<=12).sort((a,b)=>a.awt-b.awt).slice(0,3);
+  const pick=[...pWorst,...iconic,...pBest].filter((r,i,a)=>a.findIndex(x=>x.route_id===r.route_id)===i).slice(0,9);
+  const card=r=>`<div class="ybpick" data-r="${r.route_id}">${bullet(r.route_id)}
+    <div class="ybpk-nm">${r.long_name||r.route_id}</div>
+    <div class="ybpk-w" style="color:${colWaitAbs(r.awt)}">${r.awt.toFixed(0)}<span class="u">min</span></div></div>`;
+  document.getElementById("ybReport").innerHTML=`
+    <div class="ybbrowse">
+      <h3>Start with a route</h3>
+      <p class="count">The worst, a few you'll know, and the steadiest — or search any of ${T.routes_scored} above.</p>
+      <div class="ybgrid">${pick.map(card).join("")}</div>
+    </div>`;
+  document.querySelectorAll("#ybReport .ybpick").forEach(c=>c.addEventListener("click",()=>{inp.value=c.dataset.r;go(c.dataset.r);}));
 }
 function ybShow(r, awts){
   const rep=document.getElementById("ybReport");
