@@ -228,6 +228,48 @@ def main():
     except Exception as e:
         report["feature_importance_error"] = str(e)
 
+    # ---- partial dependence: not just WHICH features matter, but HOW they bend the wait ----
+    # Friedman PDP: for each grid value of a feature, set that column across a background
+    # sample and average the model's prediction. Shows the shape the model actually learned.
+    try:
+        rng = np.random.RandomState(0)
+        bg = X.iloc[rng.choice(len(X), size=min(6000, len(X)), replace=False)].copy()
+
+        def pdp_num(col, grid):
+            ys = []
+            for v in grid:
+                Xc = bg.copy(); Xc[col] = float(v)
+                ys.append(round(float(final.predict(Xc).mean()), 3))
+            return [round(float(g), 3) for g in grid], ys
+
+        def pdp_cat(col, order=None):
+            cats = list(X[col].cat.categories)
+            if order:  # keep only present, in requested order
+                cats = [c for c in order if c in cats] + [c for c in cats if c not in order]
+            ys = []
+            for v in cats:
+                Xc = bg.copy()
+                Xc[col] = pd.Categorical([v] * len(Xc), categories=X[col].cat.categories)
+                ys.append(round(float(final.predict(Xc).mean()), 3))
+            return cats, ys
+
+        def qgrid(col, n=11, lo=0.03, hi=0.97):
+            vals = np.unique(np.quantile(X[col].to_numpy(), np.linspace(lo, hi, n)))
+            return vals
+
+        pd_out = {"baseline": round(float(np.average(y, weights=w)), 3), "num": {}, "cat": {}}
+        hx, hy = pdp_num("hour", list(range(0, 24)));          pd_out["num"]["hour"] = {"x": hx, "y": hy}
+        sx, sy = pdp_num("sched_hw", qgrid("sched_hw"));       pd_out["num"]["sched_hw"] = {"x": sx, "y": sy}
+        nx, ny = pdp_num("n_stops", qgrid("n_stops"));         pd_out["num"]["n_stops"] = {"x": nx, "y": ny}
+        qx, qy = pdp_num("norm_seq", np.linspace(0, 1, 11));   pd_out["num"]["norm_seq"] = {"x": qx, "y": qy}
+        cx, cy = pdp_cat("route_type");                        pd_out["cat"]["route_type"] = {"x": cx, "y": cy}
+        bx, by = pdp_cat("borough");                           pd_out["cat"]["borough"] = {"x": bx, "y": by}
+        dx, dy = pdp_cat("dow", order=["Mon","Tue","Wed","Thu","Fri","Sat","Sun"])
+        pd_out["cat"]["dow"] = {"x": dx, "y": dy}
+        report["partial_dependence"] = pd_out
+    except Exception as e:
+        report["partial_dependence_error"] = str(e)
+
     (OUT/"predictor_report.json").write_text(json.dumps(report, indent=2))
     print(json.dumps(report, indent=2))
     verdict = ("BEATS both baselines — real structural skill."

@@ -321,6 +321,16 @@ TEMPLATE = r"""<!DOCTYPE html>
   .fibar{background:var(--chip);border-radius:6px;height:16px;overflow:hidden}
   .fifill{height:100%;background:linear-gradient(90deg,var(--accent2),var(--accent));border-radius:6px;transition:width .6s cubic-bezier(.2,.7,.2,1)}
   @media(max-width:620px){.firow{grid-template-columns:120px 1fr}.fik{font-size:11px}}
+  /* partial-dependence small multiples: how the model bends the wait */
+  .pdgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(248px,1fr));gap:14px;margin:10px 0 6px}
+  .pdcard{background:var(--panel-solid);border:1px solid var(--line);border-radius:12px;padding:12px 13px 10px}
+  .pdcard .pdttl{font-size:13px;font-weight:700;color:var(--txt);letter-spacing:-.01em}
+  .pdcard .pdcap{font-size:11.5px;color:var(--muted);margin-top:2px;line-height:1.3;min-height:30px}
+  .pdcard svg{display:block;width:100%;height:auto;margin-top:6px;overflow:visible}
+  .pdcard svg text{fill:var(--muted);font:10px var(--mono,monospace)}
+  .pdcard .pdaxis{stroke:var(--line)}
+  .pdcard .pdbase{stroke:var(--muted);stroke-dasharray:3 3;opacity:.7}
+  .pdcard .pdline{fill:none;stroke:var(--accent);stroke-width:2}
   .ov-hero{margin:0 0 20px}
   .eyebrow{color:var(--accent);font-size:12px;font-weight:700;letter-spacing:.1em;text-transform:uppercase}
   .ov-hero h1{font-size:46px;margin:7px 0 10px;letter-spacing:-.03em;line-height:1.02}
@@ -1651,6 +1661,60 @@ function weatherBlock(){
 }
 
 /* ===================== Prediction (the honest model) ===================== */
+/* partial-dependence small multiples: how the trained model bends the predicted wait.
+   Shared y-scale across every chart so you can compare how much each factor moves it;
+   points/bars use the same wait colour ramp as the map; dashed line = citywide average. */
+function pdpSection(P){
+  const PD=P&&P.partial_dependence; if(!PD||!PD.num||!PD.cat) return "";
+  let lo=Infinity,hi=-Infinity;
+  const scan=o=>o.y.forEach(v=>{if(v<lo)lo=v; if(v>hi)hi=v;});
+  Object.values(PD.num).forEach(scan); Object.values(PD.cat).forEach(scan);
+  lo=Math.min(lo,PD.baseline); hi=Math.max(hi,PD.baseline);
+  const pad=((hi-lo)||1)*0.14; lo-=pad; hi+=pad;
+  const W=240,H=134,ml=28,mr=8,mt=10,mb=22, pw=W-ml-mr, ph=H-mt-mb;
+  const Y=v=>mt+ph*(1-(v-lo)/(hi-lo));
+  const fmtHour=h=>{h=Math.round(h); return h===0?"12a":h===12?"12p":h<12?h+"a":(h-12)+"p";};
+  const NUMCFG={
+    hour:{t:"Time of day",c:"Predicted wait by hour — the model learns the rush-hour humps.",f:fmtHour},
+    sched_hw:{t:"Scheduled frequency",c:"Rarer buses (a bigger scheduled gap) mean longer, less reliable waits.",f:v=>v.toFixed(0)+"m"},
+    n_stops:{t:"Route length",c:"Longer routes accumulate more bunching end to end.",f:v=>v.toFixed(0)},
+    norm_seq:{t:"How far along the route",c:"0 = first stops, 1 = last. Waits run highest right at the start (terminal layovers), settle mid-route, then climb again as bunching builds.",f:v=>v<=0.02?"start":v>=0.98?"end":Math.round(v*100)+"%"}
+  };
+  const CATCFG={ route_type:{t:"Route type",c:"Local vs Select Bus Service vs express."},
+    borough:{t:"Borough",c:"Where the route mostly runs."},
+    dow:{t:"Day of week",c:"The level barely shifts — day matters less than the hour within it."} };
+  const BORO={Manhattan:"Man",Brooklyn:"Bklyn",Queens:"Qns",Bronx:"Bx",StatenIsland:"SI",
+    "M-express":"M-x","BX-express":"Bx-x","BK-express":"Bk-x","Q-express":"Q-x","SI-express":"SI-x",other:"oth"};
+  const base=()=>{const yb=Y(PD.baseline);
+    return `<line class="pdaxis" x1="${ml}" y1="${mt}" x2="${ml}" y2="${mt+ph}"/>`
+      +`<line class="pdaxis" x1="${ml}" y1="${mt+ph}" x2="${W-mr}" y2="${mt+ph}"/>`
+      +`<line class="pdbase" x1="${ml}" y1="${yb.toFixed(1)}" x2="${W-mr}" y2="${yb.toFixed(1)}"/>`
+      +`<text x="${ml-4}" y="${mt+4}" text-anchor="end">${hi.toFixed(0)}</text>`
+      +`<text x="${ml-4}" y="${mt+ph}" text-anchor="end">${lo.toFixed(0)}</text>`;};
+  const wrap=(t,c,inner)=>`<div class="pdcard"><div class="pdttl">${t}</div><div class="pdcap">${c}</div>`
+    +`<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${t}: predicted wait in minutes">${inner}</svg></div>`;
+  const pdNum=(key,o)=>{const cfg=NUMCFG[key],n=o.y.length;
+    const X=i=> n<2?ml+pw/2 : ml+pw*i/(n-1);
+    const path="M"+o.y.map((v,i)=>X(i).toFixed(1)+" "+Y(v).toFixed(1)).join(" L");
+    const dots=o.y.map((v,i)=>`<circle cx="${X(i).toFixed(1)}" cy="${Y(v).toFixed(1)}" r="2.2" fill="${colWaitAbs(v)}" stroke="#2a2418" stroke-width=".4"/>`).join("");
+    const xi=[0,(n-1)>>1,n-1];
+    const xl=xi.map(i=>`<text x="${X(i).toFixed(1)}" y="${H-7}" text-anchor="${i===0?'start':i===n-1?'end':'middle'}">${cfg.f(o.x[i])}</text>`).join("");
+    return wrap(cfg.t,cfg.c, base()+`<path class="pdline" d="${path}"/>`+dots+xl);};
+  const pdCat=(key,o)=>{const cfg=CATCFG[key],n=o.x.length,bw=pw/n;
+    const bars=o.y.map((v,i)=>{const x=ml+bw*i+bw*0.16,w=bw*0.68,y=Y(v),h=Math.max(0,(mt+ph)-y);
+      return `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}" rx="1.4" fill="${colWaitAbs(v)}" stroke="#2a2418" stroke-width=".4"/>`;}).join("");
+    const lab=o.x.map((c,i)=>`<text x="${(ml+bw*i+bw/2).toFixed(1)}" y="${H-7}" text-anchor="middle" ${n>6?'style="font-size:8px"':''}>${key==='borough'?(BORO[c]||c):c}</text>`).join("");
+    return wrap(cfg.t,cfg.c, base()+bars+lab);};
+  const cards=[pdNum("hour",PD.num.hour),pdNum("sched_hw",PD.num.sched_hw),
+    pdNum("n_stops",PD.num.n_stops),pdNum("norm_seq",PD.num.norm_seq),
+    pdCat("route_type",PD.cat.route_type),pdCat("borough",PD.cat.borough),
+    pdCat("dow",PD.cat.dow)].join("");
+  return `<h3>How the model expects your wait to bend</h3>
+    <p class="count">Beyond <i>which</i> factors matter, here's <i>how</i> each one moves the predicted wait, averaging over the
+      real-world mix of everything else (partial dependence). The dashed line is the citywide average
+      (${PD.baseline.toFixed(1)} min); points and bars use the same wait colour scale as the map.</p>
+    <div class="pdgrid">${cards}</div>`;
+}
 function renderPredict(){
   const body=document.getElementById("predictBody");
   const P=DATA.predictor;
@@ -1688,8 +1752,9 @@ function renderPredict(){
     <div class="fiwrap">${Object.entries(fi).map(([k,v])=>`<div class="firow">
        <div class="fik">${nice[k]||k}</div>
        <div class="fibar"><div class="fifill" style="width:${Math.round(100*v/fiMax)}%"></div></div></div>`).join("")}</div>
-    <p class="count">How much each factor matters (permutation importance). Hour of day, route length, and <b>day of week</b> lead;
-       "how far along the route" confirms bunching compounds downstream.</p>
+    <p class="count">How much each factor matters (permutation importance) — how far the error grows if you scramble that one
+       feature. But importance alone doesn't say <i>which direction</i> each factor pushes the wait, or by how much.</p>
+    ${pdpSection(P)}
     <h3>Why no "time of year" or trend</h3>
     <p>My recording coverage drifted over the 120 days, so any date or season feature would teach the model the recorder's
        behaviour, not the buses'. It's deliberately excluded — the same confound that stopped me publishing a trend
