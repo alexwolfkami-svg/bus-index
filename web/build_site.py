@@ -159,9 +159,15 @@ TEMPLATE = r"""<!DOCTYPE html>
   .pagenav:hover{color:var(--txt);border-color:var(--accent);transform:translateX(-50%) translateY(-1px)}
   .pagenav .pnhint{text-transform:uppercase;font-size:9.5px}
   .pagenav .pnlabel{color:var(--txt);font-weight:600}
-  .pagenav .pnarrow{animation:pnbob 1.6s ease-in-out infinite}
-  @keyframes pnbob{0%,100%{transform:translateY(0)}50%{transform:translateY(2px)}}
-  @media(prefers-reduced-motion:reduce){.fullpage{scroll-behavior:auto}.pagenav .pnarrow{animation:none}}
+  .pagefoot{display:flex;justify-content:space-between;align-items:center;gap:12px;
+    max-width:1060px;margin:44px auto 8px;padding:20px 22px 12px;border-top:1px solid var(--line)}
+  .pfbtn{font-family:var(--mono);font-size:12px;letter-spacing:.04em;text-transform:uppercase;
+    background:none;border:1px solid var(--line);border-radius:4px;padding:10px 17px;cursor:pointer;
+    color:var(--muted);transition:color .14s,border-color .14s,background .14s}
+  .pfbtn:hover{color:var(--txt);border-color:var(--accent)}
+  .pfbtn.next{background:var(--accent);color:#fff;border-color:var(--accent);font-weight:600}
+  .pfbtn.next:hover{background:var(--accent2);color:#fff}
+  @media(prefers-reduced-motion:reduce){.fullpage{scroll-behavior:auto}}
   .fp-inner{max-width:1060px;margin:0 auto;padding:28px 22px 60px}
   /* ---- motion & polish (respects reduced-motion) ---- */
   @media (prefers-reduced-motion:no-preference){
@@ -416,7 +422,7 @@ TEMPLATE = r"""<!DOCTYPE html>
   <div class="pill"><b id="pDays"></b> days</div>
   <div class="pill fresh" id="pFresh" title="Most recent data in this build"></div>
 </header>
-<div id="pageNav" class="pagenav" title="Next page"><span class="pnhint">Next</span><span class="pnlabel"></span><span class="pnarrow">↓</span></div>
+<div id="pageNav" class="pagenav" title="Next page"><span class="pnhint">Next</span><span class="pnlabel"></span><span class="pnarrow">→</span></div>
 
 <div id="ticker"><div id="tickerTrack"></div></div>
 <div id="map"></div>
@@ -653,35 +659,27 @@ function setPage(p){
   if(p==="yourbus"){renderYourbus();}
   if(p==="predict"){renderPredict();}
   if(mapPages)setTimeout(()=>map.invalidateSize(),60);
-  // reset the new page to the top so scroll-advance feels like turning a page
-  const _fpid=FPID[p]; if(_fpid){const el=document.getElementById(_fpid); if(el)el.scrollTop=0;}
-  _wheelAcc=0; _wheelLock=Date.now()+350;
-  // update the "next page" affordance
-  const _i=PAGES.indexOf(p), _nx=_i>=0?PAGES[_i+1]:null, pn=document.getElementById("pageNav");
-  if(pn){ if(_nx){ pn.style.display="flex"; pn.querySelector(".pnlabel").textContent=PAGELABEL[_nx]; } else pn.style.display="none"; }
+  // reset the new page to the top, and put a "next page" button at the bottom of the content
+  const _fpid=FPID[p]; const _sec=_fpid?document.getElementById(_fpid):null;
+  if(_sec)_sec.scrollTop=0;
+  const _i=PAGES.indexOf(p), _nx=(_i>=0&&_i<PAGES.length-1)?PAGES[_i+1]:null, _pv=_i>0?PAGES[_i-1]:null;
+  const pn=document.getElementById("pageNav");
+  if(_sec){                                   // content page: inline footer button at the bottom
+    pn.style.display="none";
+    let ft=document.getElementById(_fpid+"_foot");
+    if(!ft){ ft=document.createElement("div"); ft.id=_fpid+"_foot"; ft.className="pagefoot"; _sec.appendChild(ft); }
+    ft.innerHTML=(_pv?`<button class="pfbtn" data-go="${_pv}">← ${PAGELABEL[_pv]}</button>`:`<span></span>`)+
+                 (_nx?`<button class="pfbtn next" data-go="${_nx}">Next: ${PAGELABEL[_nx]} →</button>`:`<span></span>`);
+    ft.querySelectorAll("[data-go]").forEach(b=>b.onclick=()=>setPage(b.dataset.go));
+  } else {                                     // map/live: floating button (map owns the scroll area)
+    if(_nx){ pn.style.display="flex"; pn.querySelector(".pnlabel").textContent=PAGELABEL[_nx]; pn.onclick=()=>setPage(_nx); }
+    else pn.style.display="none";
+  }
 }
 const PAGES=["home","yourbus","map","routes","predict","live","methods"];
 const PAGELABEL={home:"Home",yourbus:"Your Bus",map:"Map",routes:"Routes",predict:"Prediction",live:"Live",methods:"Methods"};
 const FPID={home:"pageHome",yourbus:"pageYourbus",routes:"pageRoutes",predict:"pagePredict",methods:"pageMethods",overview:"pageOverview"};
-function goPage(dir){ const i=PAGES.indexOf(page); if(i<0)return; const n=i+dir; if(n<0||n>=PAGES.length)return; setPage(PAGES[n]); }
-let _wheelAcc=0,_wheelLock=0;
-window.addEventListener("wheel",e=>{
-  const id=FPID[page]; if(!id)return;                       // map/live own the wheel (zoom)
-  const el=document.getElementById(id); if(!el)return;
-  const now=Date.now(); if(now<_wheelLock)return;
-  const atBottom=el.scrollTop+el.clientHeight>=el.scrollHeight-2, atTop=el.scrollTop<=0;
-  if(e.deltaY>0&&atBottom){ _wheelAcc=Math.max(0,_wheelAcc)+e.deltaY; if(_wheelAcc>240){_wheelAcc=0;_wheelLock=now+850;goPage(1);} }
-  else if(e.deltaY<0&&atTop){ _wheelAcc=Math.min(0,_wheelAcc)+e.deltaY; if(_wheelAcc<-240){_wheelAcc=0;_wheelLock=now+850;goPage(-1);} }
-  else { _wheelAcc=0; }
-},{passive:true});
-window.addEventListener("keydown",e=>{
-  if(e.target.matches("input,textarea"))return;
-  const id=FPID[page]; if(!id)return; const el=document.getElementById(id); if(!el)return;
-  if(e.key==="PageDown"&&el.scrollTop+el.clientHeight>=el.scrollHeight-2){e.preventDefault();goPage(1);}
-  if(e.key==="PageUp"&&el.scrollTop<=0){e.preventDefault();goPage(-1);}
-});
 document.querySelectorAll("nav button").forEach(b=>b.addEventListener("click",()=>setPage(b.dataset.page)));
-document.getElementById("pageNav").addEventListener("click",()=>goPage(1));
 
 /* ---- Map page ---- */
 function mapChrome(){
