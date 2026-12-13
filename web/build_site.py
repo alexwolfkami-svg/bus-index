@@ -371,6 +371,31 @@ TEMPLATE = r"""<!DOCTYPE html>
   @media(max-width:820px){#panel{left:12px;right:12px;width:auto;top:94px;bottom:auto;max-height:52%}
     #legend{display:none} .pill{display:none} nav button{padding:8px 9px}}
 
+  /* ---------- phones: scrollable nav + map panel as a bottom sheet ---------- */
+  @media(max-width:640px){
+    header{gap:10px;padding:0 12px}
+    .logo{font-size:15px;flex:none}
+    /* let the 7 tabs scroll sideways instead of overflowing off-screen */
+    nav{flex:1 1 auto;min-width:0;flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;
+        -webkit-overflow-scrolling:touch;scrollbar-width:none;
+        -webkit-mask-image:linear-gradient(90deg,#000 88%,transparent);
+                mask-image:linear-gradient(90deg,#000 88%,transparent)}
+    nav::-webkit-scrollbar{display:none}
+    nav button{flex:none;white-space:nowrap;font-size:13px;padding:8px 9px}
+    /* map page: panel docks to the bottom as a scrollable sheet */
+    #panel{top:auto;left:0;right:0;bottom:0;width:auto;max-height:62%;
+      border-radius:16px 16px 0 0;border-left:0;border-right:0;border-bottom:0;
+      box-shadow:0 -12px 32px #00000026}
+    #panel::before{content:"";position:absolute;top:7px;left:50%;transform:translateX(-50%);
+      width:42px;height:4px;border-radius:3px;background:var(--line);z-index:2}
+    .ptop{padding:18px 14px 11px}
+    .ptop p{font-size:12.5px;display:-webkit-box;-webkit-line-clamp:5;-webkit-box-orient:vertical;overflow:hidden}
+    /* legend becomes a compact chip over the top-right of the map (keeps the metric toggle reachable) */
+    #legend{display:block;left:auto;right:8px;top:92px;bottom:auto;max-width:60%;padding:8px 10px;font-size:10.5px}
+    #legend .bar,#legend .waitbar{width:100%}
+    .pagenav{display:none!important}
+  }
+
   /* ============ EDITORIAL LAYER (broadsheet × transit signage) ============ */
   header{backdrop-filter:saturate(1.1) blur(6px)}
   .mono{font-family:var(--mono);font-variant-numeric:tabular-nums}
@@ -733,6 +758,8 @@ function countUp(el){const target=parseFloat(el.dataset.count); if(isNaN(target)
 function setPage(p){
   page=p;
   document.querySelectorAll("nav button").forEach(b=>b.classList.toggle("active",b.dataset.page===p));
+  const _ab=document.querySelector("nav button.active");
+  if(_ab&&_ab.scrollIntoView)try{_ab.scrollIntoView({inline:"center",block:"nearest"});}catch(e){}
   const mapPages=(p==="map"||p==="live");
   show(document.getElementById("map"),mapPages,"block");
   show(panel,mapPages,"flex"); show(legend,mapPages,"block");
