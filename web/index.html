@@ -288,14 +288,24 @@
     text-transform:uppercase;letter-spacing:.07em;color:var(--muted);text-align:right;padding:9px 12px;
     border-bottom:2px solid var(--txt);white-space:nowrap}
   table.lg th.l{text-align:left}
-  table.lg td{padding:11px 12px;border-bottom:1px solid var(--line);text-align:right;font-size:14px;vertical-align:middle}
+  table.lg td{padding:13px 12px;border-bottom:1px solid var(--line);text-align:right;font-size:14px;vertical-align:middle}
   table.lg td.l{text-align:left}
   table.lg tbody tr{cursor:pointer;transition:background .12s}
   table.lg tbody tr:hover{background:#1a1a1a09}
   table.lg .num{font-family:var(--mono);font-variant-numeric:tabular-nums}
-  table.lg .rt{color:var(--muted);font-size:12.5px;max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  table.lg .gcell{font-size:22px;width:34px}
-  table.lg .rk{font-family:var(--mono);color:var(--muted);font-size:12px;width:30px}
+  /* hierarchy: line = label (sans), grade = verdict (big), wait = primary number, rest = quiet */
+  table.lg .rt{font-family:var(--sans);color:var(--txt);font-size:15px;font-weight:500;letter-spacing:-.005em;
+    max-width:300px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  table.lg .gcell{font-size:28px;font-weight:600;width:38px;line-height:1}
+  table.lg .pw{font-size:17px;font-weight:700;color:var(--txt)}
+  table.lg .pw .u{font-size:10.5px;font-weight:400;color:var(--muted);margin-left:1px}
+  table.lg .ex{font-size:14.5px;font-weight:600}
+  table.lg .sec{font-size:12.5px;color:var(--muted)}
+  table.lg .rk{font-family:var(--mono);color:var(--muted);font-size:12px;width:26px;font-weight:400}
+  table.lg .bcell{width:56px}
+  table.lg .bul{font-size:13.5px;padding:3px 8px}
+  table.lg th{padding-top:12px;padding-bottom:9px}
+  table.lg tbody tr:first-child td{padding-top:15px}
   .lgfoot{display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-top:12px}
   .lgmore{font-family:var(--mono);font-size:12px;color:var(--accent);cursor:pointer;background:none;border:0;padding:6px 0}
   .filterbar{display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap;margin:6px 0 0;
@@ -1099,13 +1109,13 @@ function renderHome(){
   const rows=shown.length?shown.map((r,i)=>{ const g=gradeOf(r.ewt);
     return `<tr data-route="${r.route_id}">
       <td class="l rk">${i+1}</td>
-      <td class="l">${bullet(r.route_id)}</td>
+      <td class="l bcell">${bullet(r.route_id)}</td>
       <td class="l rt">${r.long_name||""}</td>
       <td class="gcell grade g-${g}">${g}</td>
-      <td class="num muted">${r.sched_mean_hw!=null?r.sched_mean_hw.toFixed(0)+"m":"—"}</td>
-      <td class="num">${r.awt.toFixed(0)}<span class="muted" style="font-size:11px"> min</span></td>
-      <td class="num" style="color:${r.ewt>tC?'var(--bad)':'inherit'}">${r.ewt>0?"+":""}${r.ewt.toFixed(1)}</td>
-      <td class="num muted">${(r.avg_cv*100).toFixed(0)}%</td></tr>`; }).join("")
+      <td class="num sec">${r.sched_mean_hw!=null?r.sched_mean_hw.toFixed(0)+"m":"—"}</td>
+      <td class="num pw">${r.awt.toFixed(0)}<span class="u">min</span></td>
+      <td class="num ex" style="color:${r.ewt>tC?'var(--bad)':(r.ewt<=0?'var(--good)':'var(--txt)')}">${r.ewt>0?"+":""}${r.ewt.toFixed(1)}</td>
+      <td class="num sec">${(r.avg_cv*100).toFixed(0)}%</td></tr>`; }).join("")
     :`<tr><td colspan="8" class="l muted" style="padding:16px">No routes match "${_homeQ}"${_homeBoro!=="all"?" in "+BOROS.find(b=>b.k===_homeBoro).n:""}.</td></tr>`;
   const distStrip=["A","B","C","D","F"].map(g=>`<span class="grade g-${g}" style="font-size:14px">${g}</span><span class="mono" style="font-size:12px;color:var(--muted)"> ${dist[g]}</span>`).join('<span style="color:var(--line);margin:0 9px">/</span>');
   const boroName=_homeBoro==="all"?"Citywide":BOROS.find(b=>b.k===_homeBoro).n;
