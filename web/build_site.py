@@ -31,36 +31,44 @@ TEMPLATE = r"""<!DOCTYPE html>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Bus Index — NYC bus reliability</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Public+Sans:ital,wght@0,400;0,500;0,600;0,700;1,400&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
   :root{
-    --bg:#0b0a09; --panel:#16130fee; --panel-solid:#16130f; --line:#2c2820;
-    --txt:#f2ede3; --muted:#9b9280; --accent:#ff7d33; --accent2:#ffb24d; --chip:#1e1a13;
-    --good:#2bb673; --mid:#e7b008; --bad:#e5484d; --live:#ffffff; --nodata:#30291c;
+    --bg:#f5f3ef; --panel:#fbfaf7f2; --panel-solid:#fbfaf7; --line:#d8d3c8;
+    --txt:#1a1a1a; --muted:#6b6459; --accent:#2850ad; --accent2:#3d66c4; --chip:#ece7dd;
+    --good:#2e7d54; --mid:#b8860b; --bad:#c0392b; --live:#1a1a1a; --nodata:#e7e2d8;
+    --serif:"Newsreader",Georgia,"Times New Roman",serif;
+    --sans:"Public Sans",-apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif;
+    --mono:"IBM Plex Mono",ui-monospace,"SF Mono",Menlo,monospace;
   }
   *{box-sizing:border-box}
   html,body{height:100%;margin:0}
-  body{background:var(--bg);color:var(--txt);
-    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
-    -webkit-font-smoothing:antialiased;overflow:hidden}
+  body{background:var(--bg);color:var(--txt);font-family:var(--sans);
+    font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased;overflow:hidden}
+  h1,h2,h3,.serif{font-family:var(--serif);font-weight:500}
   a{color:inherit}
   header{position:absolute;top:0;left:0;right:0;height:56px;z-index:1200;
     display:flex;align-items:center;gap:20px;padding:0 18px;
     background:var(--panel);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
-  .logo{display:flex;flex-direction:column;line-height:.9;font-weight:800;letter-spacing:.14em;font-size:14px}
+  .logo{display:flex;flex-direction:column;line-height:.86;font-weight:700;letter-spacing:.02em;
+    font-size:17px;font-family:var(--serif)}
   .logo .b{color:var(--accent)}
-  nav{display:flex;gap:6px}
-  nav button{background:none;border:0;color:var(--muted);font-weight:700;font-size:14px;
-    padding:8px 12px;border-radius:9px;cursor:pointer}
-  nav button:hover{color:var(--txt);background:#ffffff0d}
+  nav{display:flex;gap:2px}
+  nav button{background:none;border:0;color:var(--muted);font-weight:600;font-size:14px;
+    padding:8px 11px;border-radius:2px;cursor:pointer;letter-spacing:.01em}
+  nav button:hover{color:var(--txt);background:#1a1a1a0d}
   nav button.active{color:var(--txt);box-shadow:inset 0 -2px 0 var(--accent)}
   .spacer{flex:1}
   .pill{display:flex;align-items:center;gap:7px;background:var(--chip);border:1px solid var(--line);
     border-radius:20px;padding:5px 12px;font-size:12px;color:var(--muted)}
   .pill b{color:var(--txt);font-variant-numeric:tabular-nums}
-  .pill.fresh{color:var(--good);border-color:#214a37}
+  .pill{border-radius:2px}
+  .pill.fresh{color:var(--good);border-color:#bcd6c6;background:#e9f1ec}
   .pill.fresh::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--good)}
   #ticker{position:absolute;top:56px;left:0;right:0;height:30px;z-index:1150;overflow:hidden;
-    background:#100d09;border-bottom:1px solid var(--line);display:flex;align-items:center;
+    background:#efeae1;border-bottom:1px solid var(--line);display:flex;align-items:center;
     -webkit-mask-image:linear-gradient(90deg,transparent,#000 4%,#000 96%,transparent);
     mask-image:linear-gradient(90deg,transparent,#000 4%,#000 96%,transparent)}
   #tickerTrack{display:inline-flex;gap:34px;white-space:nowrap;will-change:transform;
@@ -261,6 +269,69 @@ TEMPLATE = r"""<!DOCTYPE html>
   .pop b{font-size:14px}.pop .g{color:var(--muted);font-size:12px}
   @media(max-width:820px){#panel{left:12px;right:12px;width:auto;top:94px;bottom:auto;max-height:52%}
     #legend{display:none} .pill{display:none} nav button{padding:8px 9px}}
+
+  /* ============ EDITORIAL LAYER (broadsheet × transit signage) ============ */
+  header{backdrop-filter:saturate(1.1) blur(6px)}
+  .mono{font-family:var(--mono);font-variant-numeric:tabular-nums}
+  hr.rule{border:0;border-top:1px solid var(--line);margin:26px 0}
+  hr.rule.heavy{border-top:2px solid var(--txt);margin:0 0 20px}
+  .kicker{font-family:var(--mono);font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted)}
+  .source{font-family:var(--mono);font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin-top:8px}
+  /* MTA-style route bullet */
+  .bul{display:inline-flex;align-items:center;justify-content:center;font-family:var(--sans);font-weight:700;
+    font-size:13px;letter-spacing:.01em;color:#fff;background:var(--accent);padding:2px 7px;border-radius:3px;
+    min-width:30px;line-height:1.35;white-space:nowrap}
+  .bul.sbs{background:#1a1a1a} .bul.exp{background:#5a3ea8}
+  .bul.lg{font-size:16px;padding:4px 10px;min-width:40px}
+  /* A–F grade */
+  .grade{font-family:var(--serif);font-weight:600;line-height:1;letter-spacing:-.01em}
+  .g-A{color:#2e7d54}.g-B{color:#5c8a3a}.g-C{color:#b8860b}.g-D{color:#c56a1a}.g-F{color:#c0392b}
+  /* lead story */
+  .lead{max-width:1060px;margin:0 auto;padding:30px 22px 0}
+  .lead .hed{font-family:var(--serif);font-weight:500;font-size:clamp(34px,5.4vw,60px);line-height:1.02;
+    letter-spacing:-.022em;margin:10px 0 0;max-width:15ch}
+  .lead .deck{font-size:18px;line-height:1.55;color:#2a2a2a;max-width:66ch;margin:16px 0 0;font-weight:400}
+  .lead .deck b{font-weight:600}
+  .leadgrid{display:grid;grid-template-columns:1.15fr .85fr;gap:38px;align-items:end;margin-top:22px}
+  @media(max-width:860px){.leadgrid{grid-template-columns:1fr;gap:22px}}
+  /* scheduled-vs-actual bar chart (lead) */
+  .svchart{display:grid;gap:14px;margin:4px 0 2px}
+  .svrow{display:grid;grid-template-columns:70px 1fr;gap:12px;align-items:center}
+  .svlbl{font-family:var(--mono);font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);text-align:right}
+  .svbar{position:relative;height:30px;background:transparent;border-left:1px solid var(--line)}
+  .svfill{height:100%;display:flex;align-items:center;justify-content:flex-end;padding-right:9px;
+    font-family:var(--mono);font-weight:600;font-size:13px;color:#fff;white-space:nowrap}
+  .svfill.sched{background:#b9b2a3;color:#1a1a1a}
+  .svfill.actual{background:var(--bad)}
+  /* league table */
+  .league{max-width:1060px;margin:0 auto;padding:0 22px}
+  .lghead{display:flex;align-items:baseline;justify-content:space-between;gap:16px;margin:0 0 2px}
+  .lghead h2{font-size:24px;margin:0;letter-spacing:-.01em}
+  table.lg{width:100%;border-collapse:collapse;margin-top:6px}
+  table.lg th{position:sticky;top:0;background:var(--bg);font-family:var(--mono);font-weight:500;font-size:10.5px;
+    text-transform:uppercase;letter-spacing:.07em;color:var(--muted);text-align:right;padding:9px 12px;
+    border-bottom:2px solid var(--txt);white-space:nowrap}
+  table.lg th.l{text-align:left}
+  table.lg td{padding:11px 12px;border-bottom:1px solid var(--line);text-align:right;font-size:14px;vertical-align:middle}
+  table.lg td.l{text-align:left}
+  table.lg tbody tr{cursor:pointer;transition:background .12s}
+  table.lg tbody tr:hover{background:#1a1a1a09}
+  table.lg .num{font-family:var(--mono);font-variant-numeric:tabular-nums}
+  table.lg .rt{color:var(--muted);font-size:12.5px;max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  table.lg .gcell{font-size:22px;width:34px}
+  table.lg .rk{font-family:var(--mono);color:var(--muted);font-size:12px;width:30px}
+  .lgfoot{display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-top:12px}
+  .lgmore{font-family:var(--mono);font-size:12px;color:var(--accent);cursor:pointer;background:none;border:0;padding:6px 0}
+  /* soften legacy cards -> editorial (hairline, square-ish) */
+  .fp-inner h1{font-family:var(--serif);font-weight:500;font-size:clamp(30px,4vw,44px);letter-spacing:-.02em}
+  .ov-hero h1{font-family:var(--serif);font-weight:500}
+  .eyebrow,.ptop .eye{font-family:var(--mono);text-transform:uppercase;letter-spacing:.12em;color:var(--muted);font-weight:500}
+  .stat{background:transparent;border:0;border-top:2px solid var(--txt);border-radius:0;padding:12px 16px 12px 0}
+  .stat.hl{box-shadow:none;border-top-color:var(--accent)}
+  .stat .big{font-variant-numeric:tabular-nums}
+  .findings li,.rwrap,.ybstop,.valband{box-shadow:none}
+  #panel{box-shadow:0 10px 30px #00000014;border-radius:4px}
+  .abtn,.search,select,.stat,.rwrap,.ybcard,.findings li{border-radius:3px}
 </style>
 <!--ANALYTICS-->
 </head>
@@ -268,13 +339,13 @@ TEMPLATE = r"""<!DOCTYPE html>
 <header>
   <div class="logo"><span>BUS</span><span class="b">INDEX</span></div>
   <nav>
-    <button data-page="map" class="active">Map</button>
+    <button data-page="home" class="active">Home</button>
+    <button data-page="map">Map</button>
     <button data-page="yourbus">Your Bus</button>
-    <button data-page="live">Live</button>
     <button data-page="routes">Routes</button>
     <button data-page="predict">Prediction</button>
-    <button data-page="overview">Overview</button>
     <button data-page="methods">Methods</button>
+    <button data-page="live">Live</button>
   </nav>
   <div class="spacer"></div>
   <div class="pill"><b id="pRows"></b> pings</div>
@@ -296,6 +367,7 @@ TEMPLATE = r"""<!DOCTYPE html>
   <div class="pbody" id="pbody"></div>
 </aside>
 
+<section class="fullpage" id="pageHome"><div id="homeBody"></div></section>
 <section class="fullpage" id="pageYourbus"><div class="fp-inner" id="yourbusBody"></div></section>
 <section class="fullpage" id="pagePredict"><div class="fp-inner about" id="predictBody"></div></section>
 
@@ -498,6 +570,7 @@ function setPage(p){
   const mapPages=(p==="map"||p==="live");
   show(document.getElementById("map"),mapPages,"block");
   show(panel,mapPages,"flex"); show(legend,mapPages,"block");
+  show(document.getElementById("pageHome"),p==="home","block");
   show(document.getElementById("pageOverview"),p==="overview","block");
   show(document.getElementById("pageRoutes"),p==="routes","block");
   show(document.getElementById("pageMethods"),p==="methods","block");
@@ -508,11 +581,12 @@ function setPage(p){
     if(!map.hasLayer(stopLayer))map.addLayer(stopLayer); pageMap(); }
   if(p==="live"){ map.hasLayer(stopLayer)&&map.removeLayer(stopLayer);
     if(!map.hasLayer(liveLayer))map.addLayer(liveLayer); pageLive(); }
-  if(p==="overview"){renderOverview(); fadePage("pageOverview"); markReveal("pageOverview","h2,.stat,.findings li,.lb,.ov-foot");}
-  if(p==="routes"){renderRoutes(); fadePage("pageRoutes"); markReveal("pageRoutes",".rwrap,.rfoot,.count");}
-  if(p==="methods"){renderMethods(); fadePage("pageMethods"); markReveal("pageMethods","h1,.lede,h3,.hero,.eg,ul.warn,.kv,p");}
-  if(p==="yourbus"){renderYourbus(); fadePage("pageYourbus");}
-  if(p==="predict"){renderPredict(); fadePage("pagePredict"); markReveal("pagePredict","h1,.lede,h3,.hero,.stat,.eg,p");}
+  if(p==="home"){renderHome();}
+  if(p==="overview"){renderOverview();}
+  if(p==="routes"){renderRoutes();}
+  if(p==="methods"){renderMethods();}
+  if(p==="yourbus"){renderYourbus();}
+  if(p==="predict"){renderPredict();}
   if(mapPages)setTimeout(()=>map.invalidateSize(),60);
 }
 document.querySelectorAll("nav button").forEach(b=>b.addEventListener("click",()=>setPage(b.dataset.page)));
@@ -978,6 +1052,85 @@ function renderMethods(){
        original data. Not affiliated with the MTA.</p>`;
 }
 
+/* ===================== Home (editorial lead story + league table) ===================== */
+function busClass(rid){ const r=(rid||"").toUpperCase();
+  if(r.includes("+")) return "sbs";
+  if(/^(X|BM|QM|BXM|SIM)/.test(r)) return "exp";
+  return ""; }
+function bullet(rid,big){ return `<span class="bul ${busClass(rid)}${big?' lg':''}">${rid}</span>`; }
+function median(a){ if(!a.length)return null; const s=[...a].sort((x,y)=>x-y); const m=s.length>>1;
+  return s.length%2?s[m]:(s[m-1]+s[m])/2; }
+let _homeN=14;
+function renderHome(){
+  const body=document.getElementById("homeBody");
+  const scored=DATA.routes.filter(r=>r.awt!=null);
+  // wait-vs-wait hook (honest ~2x): scheduled wait vs actual typical wait, citywide medians
+  const swtMed=median(scored.filter(r=>r.swt!=null).map(r=>r.swt))||0;
+  const awtMed=median(scored.map(r=>r.awt))||0;
+  const mx=Math.max(swtMed,awtMed)||1;
+  // A–F grade by percentile of excess wait, relative to all scored routes
+  const es=scored.filter(r=>r.ewt!=null).map(r=>r.ewt).sort((a,b)=>a-b);
+  const q=f=>es[Math.min(es.length-1,Math.floor(f*es.length))];
+  const tA=q(.15),tB=q(.40),tC=q(.70),tD=q(.88);
+  const gradeOf=e=> e==null?null : e<=tA?"A":e<=tB?"B":e<=tC?"C":e<=tD?"D":"F";
+  const dist={A:0,B:0,C:0,D:0,F:0}; scored.forEach(r=>{const g=gradeOf(r.ewt); if(g)dist[g]++;});
+  const worst=[...scored].filter(r=>r.ewt!=null).sort((a,b)=>b.ewt-a.ewt);
+  const rows=worst.slice(0,_homeN).map((r,i)=>{ const g=gradeOf(r.ewt);
+    return `<tr data-route="${r.route_id}">
+      <td class="l rk">${i+1}</td>
+      <td class="l">${bullet(r.route_id)}</td>
+      <td class="l rt">${r.long_name||""}</td>
+      <td class="gcell grade g-${g}">${g}</td>
+      <td class="num">${r.awt.toFixed(0)}<span class="muted" style="font-size:11px"> min</span></td>
+      <td class="num" style="color:${r.ewt>tC?'var(--bad)':'inherit'}">${r.ewt>0?"+":""}${r.ewt.toFixed(1)}</td>
+      <td class="num muted">${(r.avg_cv*100).toFixed(0)}%</td></tr>`; }).join("");
+  const distStrip=["A","B","C","D","F"].map(g=>`<span class="grade g-${g}" style="font-size:14px">${g}</span><span class="mono" style="font-size:12px;color:var(--muted)"> ${dist[g]}</span>`).join('<span style="color:var(--line);margin:0 9px">/</span>');
+  body.innerHTML=`
+    <div class="lead">
+      <div class="kicker">Bus Index · an independent reliability record · ${S.days} days of NYC buses</div>
+      <h1 class="hed">The timetable implies a ${Math.round(swtMed)}-minute wait.<br>You wait ${Math.round(awtMed)}.</h1>
+      <div class="leadgrid">
+        <p class="deck">I recorded every city bus for <b>${S.days} days</b>: <b>${fmt(T.rows)}</b> GPS pings across
+          <b>${T.routes_scored}</b> routes. The schedule is tidy. The street is not. Buses arrive in clumps, so the gap you
+          actually hit runs wider than the timetable average, and the wait you feel comes to roughly <b>double</b> what you
+          were promised. This is where it is worst.</p>
+        <div>
+          <div class="kicker" style="margin-bottom:9px">Typical wait · citywide median</div>
+          <div class="svchart">
+            <div class="svrow"><div class="svlbl">Timetable</div>
+              <div class="svbar"><div class="svfill sched" style="width:${Math.max(16,100*swtMed/mx)}%">${swtMed.toFixed(1)} min</div></div></div>
+            <div class="svrow"><div class="svlbl">Reality</div>
+              <div class="svbar"><div class="svfill actual" style="width:${Math.max(16,100*awtMed/mx)}%">${awtMed.toFixed(1)} min</div></div></div>
+          </div>
+          <div class="source">Source: MTA Bus Time, ${S.days} days to Dec 2026. Wait = (headway÷2)(1+CV²).</div>
+        </div>
+      </div>
+    </div>
+    <hr class="rule">
+    <div class="league">
+      <div class="lghead"><h2>The league table</h2>
+        <span class="source" style="margin:0">worst service first · graded A–F</span></div>
+      <div class="source" style="margin:0 0 6px">Citywide spread: ${distStrip}</div>
+      <table class="lg"><thead><tr>
+        <th class="l">#</th><th class="l">Route</th><th class="l">Line</th><th>Grade</th>
+        <th>Typical&nbsp;wait</th><th>Excess</th><th>Bunching</th></tr></thead>
+      <tbody>${rows}</tbody></table>
+      <div class="lgfoot">
+        <button class="lgmore" id="homeMore">${_homeN<worst.length?"Show more ↓":"Full ranked table in Routes →"}</button>
+        <span class="source" style="margin:0">Grades are relative to all ${scored.length} scored NYC routes. Click a row to map it.</span></div>
+    </div>
+    <hr class="rule">
+    <p class="deck" style="max-width:66ch;font-size:16px">This isn't a guess. The metric is checked against the MTA's own
+      published wait figures and holds up (see <a class="lk" data-go="methods" style="color:var(--accent);cursor:pointer">Methods</a>).
+      Look up <a class="lk" data-go="yourbus" style="color:var(--accent);cursor:pointer">your own bus</a>, or see where it breaks on the
+      <a class="lk" data-go="map" style="color:var(--accent);cursor:pointer">map</a>.</p>
+    <div style="height:30px"></div>`;
+  body.querySelectorAll("table.lg tbody tr").forEach(tr=>tr.addEventListener("click",()=>focusRoute(tr.dataset.route)));
+  body.querySelectorAll(".lk").forEach(a=>a.addEventListener("click",()=>setPage(a.dataset.go)));
+  const mb=document.getElementById("homeMore");
+  if(mb)mb.addEventListener("click",()=>{ if(_homeN<worst.length){_homeN=Math.min(_homeN+16,worst.length);renderHome();} else setPage("routes"); });
+}
+
 /* ===================== Your Bus (search → one route's verdict) ===================== */
 let _stopName=null, _routeStops=null;
 function buildBusIndex(){
@@ -1146,7 +1299,7 @@ if(STATIC){
 }
 renderTicker();
 loadAlerts().catch(()=>{});   // populate the ticker's alert count at startup (no-op when STATIC)
-setPage("map");
+setPage("home");
 </script>
 </body>
 </html>
