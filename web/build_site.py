@@ -318,16 +318,15 @@ TEMPLATE = r"""<!DOCTYPE html>
   .g-A{color:#2e7d54}.g-B{color:#5c8a3a}.g-C{color:#b8860b}.g-D{color:#c56a1a}.g-F{color:#c0392b}
   /* lead story */
   .lead{max-width:1060px;margin:0 auto;padding:26px 22px 0}
-  .topgrid{display:grid;grid-template-columns:1fr 390px;gap:34px;align-items:end;margin-bottom:24px}
-  .topcol{min-width:0}
-  .leadphoto{margin:0}
-  .leadphoto img{width:100%;aspect-ratio:3/2;object-fit:cover;object-position:62% 52%;display:block;
-    border:1px solid #0000002e;box-shadow:0 1px 0 #ffffff55;
-    filter:saturate(.92) contrast(1.07) brightness(1.03)}
+  .leadwrap{display:grid;grid-template-columns:1fr 340px;gap:34px;align-items:stretch}
+  .leadmain{min-width:0;display:flex;flex-direction:column}
+  .leadphoto{margin:0;display:flex;flex-direction:column}
+  .leadphoto img{width:100%;flex:1 1 auto;min-height:280px;object-fit:cover;object-position:52% 38%;display:block;
+    border:1px solid #0000002e;filter:saturate(.96) contrast(1.05) brightness(1.06)}
   .leadphoto figcaption{font-family:var(--mono);font-size:10px;line-height:1.45;color:var(--muted);
     margin-top:7px;letter-spacing:.02em}
-  @media(max-width:820px){.topgrid{grid-template-columns:1fr;gap:16px;align-items:start}
-    .leadphoto{order:-1}.leadphoto img{aspect-ratio:16/9}}
+  @media(max-width:820px){.leadwrap{grid-template-columns:1fr;gap:16px}
+    .leadphoto{order:-1}.leadphoto img{min-height:0;height:320px}}
   .lead .hed{font-family:var(--serif);font-weight:500;font-size:clamp(34px,5.4vw,60px);line-height:1.02;
     letter-spacing:-.022em;margin:10px 0 0;max-width:15ch}
   .lead .deck{font-size:18px;line-height:1.55;color:#2a2a2a;max-width:66ch;margin:16px 0 0;font-weight:400}
@@ -1227,17 +1226,11 @@ function renderHome(){
     <div class="filterbar nb"><div class="fgroup"><span class="flabel">Borough</span>${boroTabs}</div></div>`;
   body.innerHTML=`
     <div class="lead">
-      <div class="topgrid">
-       <div class="topcol">
+      <div class="leadwrap">
+       <div class="leadmain">
         <div class="kicker">Bus Index · an independent reliability record · ${S.days} days of NYC buses</div>
         <h1 class="hed">The timetable implies a ${Math.round(swtMed)}-minute wait.<br>You wait ${Math.round(awtMed)}.</h1>
-       </div>
-       <figure class="leadphoto">
-        <img src="${BUS_PHOTO}" alt="An articulated MTA bus at night in the dedicated bus lane on 14th Street, Manhattan">
-        <figcaption>The M14 on the 14th Street busway after dark.<br>Photo: Eden, Janine and Jim · CC BY 2.0 · via Wikimedia Commons</figcaption>
-       </figure>
-      </div>
-      <div class="leadgrid">
+        <div class="leadgrid">
         <p class="deck">I recorded every city bus for <b>${S.days} days</b>: <b>${fmt(T.rows)}</b> GPS pings across
           <b>${T.routes_scored}</b> routes. The schedule is tidy. The street is not. Buses arrive in clumps, so the gap you
           actually hit runs wider than the timetable average, and the wait you feel comes to roughly <b>double</b> what you
@@ -1252,6 +1245,12 @@ function renderHome(){
           </div>
           <div class="source">Source: MTA Bus Time, ${S.days} days to Dec 2026. Wait = (headway÷2)(1+CV²).</div>
         </div>
+       </div>
+       </div>
+       <figure class="leadphoto">
+        <img src="${BUS_PHOTO}" alt="An MTA express bus in Midtown Manhattan at dusk">
+        <figcaption>An MTA bus in Midtown at dusk.<br>Photo: Richard Goff / Unsplash</figcaption>
+       </figure>
       </div>
     </div>
     <hr class="rule">
