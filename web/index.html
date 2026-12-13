@@ -10,9 +10,9 @@
 <link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Public+Sans:ital,wght@0,400;0,500;0,600;0,700;1,400&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
   :root{
-    --bg:#f5f3ef; --panel:#fbfaf7f2; --panel-solid:#fbfaf7; --line:#d8d3c8;
-    --txt:#1a1a1a; --muted:#6b6459; --accent:#2850ad; --accent2:#3d66c4; --chip:#ece7dd;
-    --good:#2e7d54; --mid:#b8860b; --bad:#c0392b; --live:#1a1a1a; --nodata:#e7e2d8;
+    --bg:#efe8d8; --panel:#f6efe1f2; --panel-solid:#f6efe1; --line:#d7cdb8;
+    --txt:#1f1b16; --muted:#6f6555; --accent:#2850ad; --accent2:#3d66c4; --chip:#e5dcc7;
+    --good:#2e7d54; --mid:#b8860b; --bad:#c0392b; --live:#1f1b16; --nodata:#e2d9c4;
     --serif:"Newsreader",Georgia,"Times New Roman",serif;
     --sans:"Public Sans",-apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif;
     --mono:"IBM Plex Mono",ui-monospace,"SF Mono",Menlo,monospace;
@@ -42,7 +42,7 @@
   .pill.fresh{color:var(--good);border-color:#bcd6c6;background:#e9f1ec}
   .pill.fresh::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--good)}
   #ticker{position:absolute;top:56px;left:0;right:0;height:30px;z-index:1150;overflow:hidden;
-    background:#efeae1;border-bottom:1px solid var(--line);display:flex;align-items:center;
+    background:#e7dfcd;border-bottom:1px solid var(--line);display:flex;align-items:center;
     -webkit-mask-image:linear-gradient(90deg,transparent,#000 4%,#000 96%,transparent);
     mask-image:linear-gradient(90deg,transparent,#000 4%,#000 96%,transparent)}
   #tickerTrack{display:inline-flex;gap:34px;white-space:nowrap;will-change:transform;
@@ -255,7 +255,9 @@
   .bul{display:inline-flex;align-items:center;justify-content:center;font-family:var(--sans);font-weight:700;
     font-size:13px;letter-spacing:.01em;color:#fff;background:var(--accent);padding:2px 7px;border-radius:3px;
     min-width:30px;line-height:1.35;white-space:nowrap}
-  .bul.sbs{background:#1a1a1a} .bul.exp{background:#5a3ea8}
+  /* route bullets tinted by borough (categorical data colour) */
+  .bul.mn{background:#1f6f6b} .bul.bx{background:#a8482b} .bul.bk{background:#2d4ea0}
+  .bul.qn{background:#9c7a1e} .bul.si{background:#4f7a3b}
   .bul.lg{font-size:16px;padding:4px 10px;min-width:40px}
   /* A–F grade */
   .grade{font-family:var(--serif);font-weight:600;line-height:1;letter-spacing:-.01em}
@@ -296,6 +298,11 @@
   table.lg .rk{font-family:var(--mono);color:var(--muted);font-size:12px;width:30px}
   .lgfoot{display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-top:12px}
   .lgmore{font-family:var(--mono);font-size:12px;color:var(--accent);cursor:pointer;background:none;border:0;padding:6px 0}
+  .bestgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:0 28px;margin-top:4px}
+  .bestcard{padding:14px 0;border-top:2px solid var(--good);cursor:pointer}
+  .besttop{display:flex;align-items:center;gap:10px;margin-bottom:6px}
+  .bestnm{font-size:14px;line-height:1.3;margin-bottom:3px}
+  .bestcard:hover .bestnm{color:var(--accent)}
   /* soften legacy cards -> editorial (hairline, square-ish) */
   .fp-inner h1{font-family:var(--serif);font-weight:500;font-size:clamp(30px,4vw,44px);letter-spacing:-.02em}
   .ov-hero h1{font-family:var(--serif);font-weight:500}
@@ -1027,9 +1034,12 @@ function renderMethods(){
 }
 
 /* ===================== Home (editorial lead story + league table) ===================== */
-function busClass(rid){ const r=(rid||"").toUpperCase();
-  if(r.includes("+")) return "sbs";
-  if(/^(X|BM|QM|BXM|SIM)/.test(r)) return "exp";
+function busClass(rid){ const r=(rid||"").toUpperCase();   // borough tint
+  if(r[0]==="S") return "si";
+  if(r.startsWith("BX")) return "bx";
+  if(r[0]==="B") return "bk";
+  if(r[0]==="Q") return "qn";
+  if(r[0]==="M"||r[0]==="X") return "mn";
   return ""; }
 function bullet(rid,big){ return `<span class="bul ${busClass(rid)}${big?' lg':''}">${rid}</span>`; }
 function median(a){ if(!a.length)return null; const s=[...a].sort((x,y)=>x-y); const m=s.length>>1;
@@ -1045,10 +1055,18 @@ function renderHome(){
   // A–F grade by percentile of excess wait, relative to all scored routes
   const es=scored.filter(r=>r.ewt!=null).map(r=>r.ewt).sort((a,b)=>a-b);
   const q=f=>es[Math.min(es.length-1,Math.floor(f*es.length))];
-  const tA=q(.15),tB=q(.40),tC=q(.70),tD=q(.88);
+  const tA=q(.22),tB=q(.47),tC=q(.73),tD=q(.975);   // F = worst ~2.5% (genuinely rare)
   const gradeOf=e=> e==null?null : e<=tA?"A":e<=tB?"B":e<=tC?"C":e<=tD?"D":"F";
   const dist={A:0,B:0,C:0,D:0,F:0}; scored.forEach(r=>{const g=gradeOf(r.ewt); if(g)dist[g]++;});
   const worst=[...scored].filter(r=>r.ewt!=null).sort((a,b)=>b.ewt-a.ewt);
+  // "most reliable" = frequent AND schedule-faithful (a sparse express route that just
+  // matches its thin timetable isn't a 'good' bus to a rider), so gate on frequency.
+  const best=[...scored].filter(r=>r.ewt!=null && r.sched_mean_hw && r.sched_mean_hw<=12)
+                        .sort((a,b)=>a.ewt-b.ewt).slice(0,6);
+  const bestCards=best.map(r=>`<div class="bestcard" data-route="${r.route_id}">
+      <div class="besttop">${bullet(r.route_id)}<span class="grade g-${gradeOf(r.ewt)}" style="font-size:19px">${gradeOf(r.ewt)}</span></div>
+      <div class="bestnm">${r.long_name||""}</div>
+      <div class="num" style="font-size:12.5px;color:var(--muted)">${r.awt.toFixed(0)} min typical · ${r.ewt>0?"+":""}${r.ewt.toFixed(1)} excess</div></div>`).join("");
   const rows=worst.slice(0,_homeN).map((r,i)=>{ const g=gradeOf(r.ewt);
     return `<tr data-route="${r.route_id}">
       <td class="l rk">${i+1}</td>
@@ -1094,12 +1112,19 @@ function renderHome(){
         <span class="source" style="margin:0">Grades are relative to all ${scored.length} scored NYC routes. Click a row to map it.</span></div>
     </div>
     <hr class="rule">
+    <div class="league">
+      <div class="lghead"><h2>The other end</h2>
+        <span class="source" style="margin:0">most reliable frequent routes · comes often, keeps its schedule</span></div>
+      <div class="bestgrid">${bestCards}</div>
+    </div>
+    <hr class="rule">
     <p class="deck" style="max-width:66ch;font-size:16px">This isn't a guess. The metric is checked against the MTA's own
       published wait figures and holds up (see <a class="lk" data-go="methods" style="color:var(--accent);cursor:pointer">Methods</a>).
       Look up <a class="lk" data-go="yourbus" style="color:var(--accent);cursor:pointer">your own bus</a>, or see where it breaks on the
       <a class="lk" data-go="map" style="color:var(--accent);cursor:pointer">map</a>.</p>
     <div style="height:30px"></div>`;
   body.querySelectorAll("table.lg tbody tr").forEach(tr=>tr.addEventListener("click",()=>focusRoute(tr.dataset.route)));
+  body.querySelectorAll(".bestcard").forEach(c=>c.addEventListener("click",()=>focusRoute(c.dataset.route)));
   body.querySelectorAll(".lk").forEach(a=>a.addEventListener("click",()=>setPage(a.dataset.go)));
   const mb=document.getElementById("homeMore");
   if(mb)mb.addEventListener("click",()=>{ if(_homeN<worst.length){_homeN=Math.min(_homeN+16,worst.length);renderHome();} else setPage("routes"); });
