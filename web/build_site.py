@@ -310,14 +310,17 @@ TEMPLATE = r"""<!DOCTYPE html>
   .lghead{display:flex;align-items:baseline;justify-content:space-between;gap:16px;margin:0 0 2px}
   .lghead h2{font-size:24px;margin:0;letter-spacing:-.01em}
   table.lg{width:100%;border-collapse:collapse;margin-top:6px}
-  table.lg th{position:sticky;top:0;background:var(--bg);font-family:var(--mono);font-weight:500;font-size:10.5px;
-    text-transform:uppercase;letter-spacing:.07em;color:var(--muted);text-align:right;padding:9px 12px;
-    border-bottom:2px solid var(--txt);white-space:nowrap}
+  table.lg th{position:sticky;top:0;background:#e3d9c2;font-family:var(--mono);font-weight:600;font-size:12px;
+    text-transform:uppercase;letter-spacing:.05em;color:var(--txt);text-align:right;padding:11px 12px;
+    border-bottom:2px solid var(--txt);border-top:1px solid var(--line);white-space:nowrap}
   table.lg th.l{text-align:left}
+  table.lg thead th:first-child{border-top-left-radius:3px}
+  table.lg thead th:last-child{border-top-right-radius:3px}
+  table.lg tbody tr:nth-child(even){background:#00000006}
   table.lg td{padding:13px 12px;border-bottom:1px solid var(--line);text-align:right;font-size:14px;vertical-align:middle}
   table.lg td.l{text-align:left}
   table.lg tbody tr{cursor:pointer;transition:background .12s}
-  table.lg tbody tr:hover{background:#1a1a1a09}
+  table.lg tbody tr:hover{background:#2850ad14}
   table.lg .num{font-family:var(--mono);font-variant-numeric:tabular-nums}
   /* hierarchy: line = label (sans), grade = verdict (big), wait = primary number, rest = quiet */
   table.lg .rt{font-family:var(--sans);color:var(--txt);font-size:15px;font-weight:500;letter-spacing:-.005em;
