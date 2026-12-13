@@ -311,14 +311,15 @@
   table.lg tbody tr:first-child td{padding-top:15px}
   .lgfoot{display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-top:12px}
   .lgmore{font-family:var(--mono);font-size:12px;color:var(--accent);cursor:pointer;background:none;border:0;padding:6px 0}
-  .filterbar{display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap;margin:6px 0 0;
-    border-top:1px solid var(--line);padding:4px 0}
-  .filterbar.nb{border-top:0;border-bottom:1px solid var(--line);margin:0 0 2px;padding-top:0}
-  .fgroup{display:flex;flex-wrap:wrap;gap:1px;align-items:center}
-  .flabel{font-family:var(--mono);font-size:10px;text-transform:uppercase;letter-spacing:.1em;color:var(--muted);margin-right:7px}
-  .fbtn{background:none;border:0;border-bottom:2px solid transparent;color:var(--muted);font-family:var(--mono);
-    font-size:11.5px;text-transform:uppercase;letter-spacing:.05em;padding:6px 9px;cursor:pointer}
-  .fbtn:hover{color:var(--txt)} .fbtn.on{color:var(--txt);border-bottom-color:var(--accent)}
+  .filterbar{display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap;margin:8px 0 0;padding:3px 0}
+  .filterbar.nb{margin:4px 0 4px;padding-top:0}
+  .fgroup{display:flex;flex-wrap:wrap;gap:5px;align-items:center}
+  .flabel{font-family:var(--mono);font-size:10px;font-weight:600;text-transform:uppercase;letter-spacing:.12em;
+    color:var(--muted);width:62px;flex:none}
+  .fbtn{background:none;border:1px solid transparent;border-radius:3px;color:var(--muted);font-family:var(--mono);
+    font-weight:500;font-size:12px;text-transform:uppercase;letter-spacing:.03em;padding:6px 11px;cursor:pointer;transition:all .12s}
+  .fbtn:hover{color:var(--txt);border-color:var(--line)}
+  .fbtn.on{color:#fff;background:var(--accent);border-color:var(--accent);font-weight:600}
   .fsearch{background:var(--panel-solid);border:1px solid var(--line);border-radius:3px;color:var(--txt);
     font-family:var(--mono);font-size:12.5px;padding:7px 10px;min-width:160px}
   .fsearch:focus{outline:none;border-color:var(--accent)}
