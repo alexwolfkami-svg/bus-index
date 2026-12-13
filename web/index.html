@@ -57,7 +57,9 @@
   @keyframes tick{from{transform:translateX(0)}to{transform:translateX(-50%)}}
   @keyframes pulse{0%{box-shadow:0 0 0 0 #ff7d3380}70%{box-shadow:0 0 0 7px #ff7d3300}100%{box-shadow:0 0 0 0 #ff7d3300}}
   @media(prefers-reduced-motion:reduce){#tickerTrack{animation:none}}
-  #map{position:absolute;inset:86px 0 0 0;background:#0b0a09;z-index:1}
+  #map{position:absolute;inset:86px 0 0 0;background:var(--bg);z-index:1}
+  /* tint the Positron tiles toward the site's warm paper so the map reads as the same sheet */
+  #map .leaflet-tile-pane{filter:sepia(.38) saturate(.72) brightness(1.03) contrast(.94) hue-rotate(-8deg)}
   #legend{position:absolute;left:14px;bottom:16px;z-index:1000;background:var(--panel);
     border:1px solid var(--line);border-radius:12px;padding:10px 12px;font-size:11px;color:var(--muted);
     backdrop-filter:blur(8px)}
@@ -586,7 +588,8 @@ function renderTicker(){
 
 /* map */
 const map=L.map("map",{preferCanvas:true}).setView([40.705,-73.95],11);
-L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}",
+// light "paper" basemap: Esri light-gray canvas (no API key), warmed toward the site's cream via a CSS filter on the tile pane
+L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}",
   {attribution:"Tiles &copy; Esri",maxZoom:16}).addTo(map);
 map.createPane("linesPane"); map.getPane("linesPane").style.zIndex=350;  // under markers (overlayPane=400)
 const cv=L.canvas({padding:.5,tolerance:6});
@@ -608,7 +611,8 @@ function drawStops(list){
   stopLayer.clearLayers();
   list.forEach(s=>{const c=colStopE(s);const he=hasEwt(stopVal(s));const thin=s.n_headways<THIN_N;
     const m=L.circleMarker([s.lat,s.lon],
-      {renderer:cv,radius:stopRadius(he),weight:0,fillColor:"#000",fillOpacity:he?(thin?.34:.72):.26});
+      {renderer:cv,radius:stopRadius(he),weight:.6,color:"#2a2418",opacity:he?.5:.28,
+       fillColor:"#000",fillOpacity:he?(thin?.62:.92):.5});
     m._col=c; m._stopId=s.stop_id; m._he=he;
     m.on("click",()=>openStopDetail(s.stop_id));
     m.addTo(stopLayer);});
