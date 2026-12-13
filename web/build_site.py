@@ -256,6 +256,13 @@ TEMPLATE = r"""<!DOCTYPE html>
   .todcol{flex:1;text-align:center;display:flex;flex-direction:column;justify-content:flex-end;gap:3px}
   .todbar{border-radius:4px 4px 0 0;min-height:8px;transition:height .5s cubic-bezier(.2,.7,.2,1)}
   .todv{font-size:12px;font-weight:700;color:var(--txt)} .todk{font-size:11px;color:var(--muted)}
+  .dirsplit{display:grid;gap:9px;margin:8px 0 2px;max-width:620px}
+  .dirrow{display:grid;grid-template-columns:168px 1fr;gap:12px;align-items:center}
+  .dirlbl{font-size:12.5px;font-weight:600;color:var(--txt);text-overflow:ellipsis;overflow:hidden;white-space:nowrap}
+  .dirbar{background:var(--chip);border:1px solid var(--line);border-radius:7px;overflow:hidden;height:26px}
+  .dirfill{height:100%;display:flex;align-items:center;justify-content:flex-end;padding:0 9px;color:#fff;
+    font-family:var(--mono);font-size:12px;font-weight:600;border-radius:6px;transition:width .5s cubic-bezier(.2,.7,.2,1)}
+  @media(max-width:560px){.dirrow{grid-template-columns:120px 1fr;gap:8px}.dirlbl{font-size:11.5px}}
   .ybstops{display:grid;gap:6px;margin:6px 0}
   .ybstop{display:flex;justify-content:space-between;align-items:center;gap:12px;background:var(--chip);
     border:1px solid var(--line);border-radius:10px;padding:9px 13px}
@@ -1333,7 +1340,7 @@ function buildBusIndex(){
   _routeStops={};
   const sd=DATA.stop_detail||{};
   for(const sid in sd){ sd[sid].forEach(e=>{
-    (_routeStops[e.r]=_routeStops[e.r]||[]).push({stop_id:sid, name:_stopName[sid]||sid, to:e.to, hw:e.hw, cv:e.cv, n:e.n, e:e.e});
+    (_routeStops[e.r]=_routeStops[e.r]||[]).push({stop_id:sid, name:_stopName[sid]||sid, to:e.to, d:e.d, hw:e.hw, cv:e.cv, n:e.n, e:e.e});
   });}
 }
 const PORDER=["AM peak","Midday","PM peak","Evening","Night"];
@@ -1383,6 +1390,38 @@ function renderYourbus(){
     </div>`;
   document.querySelectorAll("#ybReport .ybpick").forEach(c=>c.addEventListener("click",()=>{inp.value=c.dataset.r;go(c.dataset.r);}));
 }
+// typical wait broken out by direction, averaged across the route's stops
+function ybDirSplit(r){
+  const sts=(_routeStops[r.route_id]||[]).filter(s=>s.n>=120 && s.d!=null && s.hw!=null);
+  if(sts.length<4) return "";
+  const groups={};
+  sts.forEach(s=>{
+    const g=groups[s.d]||(groups[s.d]={n:0,wsum:0,to:{}});
+    const tw=(s.hw/2)*(1+s.cv*s.cv);
+    g.wsum+=tw*s.n; g.n+=s.n;
+    const lbl=(s.to||"").replace(/ via .*/i,"").trim()||("dir "+s.d);
+    g.to[lbl]=(g.to[lbl]||0)+s.n;
+  });
+  let dirs=Object.keys(groups).map(d=>{
+    const g=groups[d];
+    const label=Object.keys(g.to).sort((a,b)=>g.to[b]-g.to[a])[0];
+    return {d, wait:g.wsum/g.n, n:g.n, label};
+  }).filter(x=>x.n>=300);
+  if(dirs.length<2) return "";
+  dirs.sort((a,b)=>b.wait-a.wait);
+  const mx=Math.max(...dirs.map(x=>x.wait))*1.08;
+  const gap=dirs[0].wait-dirs[dirs.length-1].wait;
+  const rows=dirs.map(x=>`<div class="dirrow">
+      <div class="dirlbl" title="toward ${x.label}">→ ${x.label}</div>
+      <div class="dirbar"><div class="dirfill" style="width:${Math.max(16,100*x.wait/mx).toFixed(1)}%;background:${colWaitAbs(x.wait)}">${x.wait.toFixed(0)} min</div></div>
+    </div>`).join("");
+  const note = gap>=2
+    ? `Heading <b>toward ${dirs[0].label}</b> you wait about <b>${gap.toFixed(0)} min longer</b> than the other way.`
+    : `Both directions run about the same (~${dirs[0].wait.toFixed(0)} min).`;
+  return `<h3>Which way is worse</h3>
+    <div class="dirsplit">${rows}</div>
+    <p class="count">Typical wait by direction, averaged across stops. ${note}</p>`;
+}
 function ybShow(r, awts){
   const rep=document.getElementById("ybReport");
   const thin=r.n_headways<THIN_N*4;
@@ -1418,6 +1457,7 @@ function ybShow(r, awts){
     <p class="count">Stops with ≥200 observed arrivals, worst excess wait first.</p>`
     :`<p class="count">Not enough per-stop data on this route to rank its stops.</p>`;
   const g=ewtGrade(r.ewt);
+  const dirSplit=r.awt!=null?ybDirSplit(r):"";
   const svMax=Math.max(1,r.awt||0,r.swt||0)*1.08;
   const svBars=hasSched&&r.swt!=null?`<div class="svchart ybsv">
       <div class="svrow"><div class="svlbl">Timetable</div>
@@ -1438,6 +1478,7 @@ function ybShow(r, awts){
       ${svBars}
       <p class="ybverdict">${verdict}</p>
       <div class="ybmeta">${thin?`<span class="samp thin">based on ${kfmt(r.n_headways)} arrivals — thinner sample, read as approximate</span>`:`based on <b>${kfmt(r.n_headways)}</b> recorded arrivals`}</div>
+      ${dirSplit}
       ${tod}
       ${stopList}
       <p class="obsnote">These are bus-arrival patterns, not counts of riders. A stop with few buses has a smaller, noisier sample. See <a id="ybMethods" style="color:var(--accent);cursor:pointer">Methods</a>.</p>
