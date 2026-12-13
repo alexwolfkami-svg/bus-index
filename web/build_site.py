@@ -263,6 +263,22 @@ TEMPLATE = r"""<!DOCTYPE html>
   .dirfill{height:100%;display:flex;align-items:center;justify-content:flex-end;padding:0 9px;color:#fff;
     font-family:var(--mono);font-size:12px;font-weight:600;border-radius:6px;transition:width .5s cubic-bezier(.2,.7,.2,1)}
   @media(max-width:560px){.dirrow{grid-template-columns:120px 1fr;gap:8px}.dirlbl{font-size:11.5px}}
+  /* compare: head-to-head scoreboard + "compare with" bar */
+  .ybvsbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:22px 0 4px;
+    padding:12px 14px;border:1px dashed var(--line);border-radius:12px;background:#00000005}
+  .ybvsbar .muted{font-size:13px}
+  .ybvsinput{max-width:220px;font-size:15px}
+  .ybback{display:inline-block;color:var(--accent);cursor:pointer;font-size:13px;margin-bottom:12px}
+  table.vstable{width:100%;border-collapse:collapse;margin-top:4px}
+  table.vstable th,table.vstable td{padding:11px 10px;border-bottom:1px solid var(--line);text-align:center}
+  table.vstable thead th{border-bottom:2px solid var(--txt);vertical-align:bottom}
+  .vteam{display:flex;flex-direction:column;align-items:center;gap:6px}
+  .vtnm{font-size:12px;color:var(--muted);font-weight:600;line-height:1.2;max-width:200px}
+  td.vmetric{text-align:left;font-size:12.5px;color:var(--muted);white-space:nowrap}
+  td.vcol{font-size:17px;font-weight:600;font-family:var(--serif)}
+  td.vcol.win{background:#1f7a3312;color:var(--good)}
+  .vck{font-family:var(--sans);font-size:12px;margin-left:5px;vertical-align:1px}
+  @media(max-width:560px){td.vcol{font-size:15px}.vtnm{font-size:11px}table.vstable th,table.vstable td{padding:9px 5px}}
   .ybstops{display:grid;gap:6px;margin:6px 0}
   .ybstop{display:flex;justify-content:space-between;align-items:center;gap:12px;background:var(--chip);
     border:1px solid var(--line);border-radius:10px;padding:9px 13px}
@@ -1422,6 +1438,61 @@ function ybDirSplit(r){
     <div class="dirsplit">${rows}</div>
     <p class="count">Typical wait by direction, averaged across stops. ${note}</p>`;
 }
+// compact head-to-head scoreboard for two routes
+const GRANK={A:0,B:1,C:2,D:3,F:4};
+function gradeRank(g){return (g in GRANK)?GRANK[g]:9;}
+function ybCompare(a,b,awts){
+  const rep=document.getElementById("ybReport");
+  const pctOf=r=>(r.awt!=null&&awts.length)?Math.round(100*awts.filter(x=>x<r.awt).length/awts.length):null;
+  // raw() is at display precision so ties (equal shown values) get no winner mark
+  const rows=[
+    {k:"Grade",                raw:r=>r.ewt!=null?gradeRank(ewtGrade(r.ewt)):null, get:r=>ewtGrade(r.ewt)||"—"},
+    {k:"Typical wait",         raw:r=>r.awt!=null?Math.round(r.awt):null, get:r=>r.awt!=null?r.awt.toFixed(0)+" min":"—"},
+    {k:"Worse than",           raw:r=>pctOf(r), get:r=>{const p=pctOf(r);return p!=null?p+"% of routes":"—";}},
+    {k:"Extra wait vs schedule",raw:r=>r.ewt!=null?Math.round(r.ewt):null, get:r=>r.ewt!=null?(r.ewt>0?"+":"")+r.ewt.toFixed(0)+" min":"—"},
+    {k:"Bunching",             raw:r=>r.avg_cv!=null?Math.round(r.avg_cv*100):null, get:r=>r.avg_cv!=null?(r.avg_cv*100).toFixed(0)+"%":"—"},
+    {k:"Scheduled gap",        raw:_=>null, noWin:true, get:r=>r.sched_mean_hw?("every "+r.sched_mean_hw.toFixed(0)+" min"):"—"}
+  ];
+  const cell=(val,win)=>`<td class="vcol${win?" win":""}">${val}${win?`<span class="vck">✓</span>`:""}</td>`;
+  const trs=rows.map(row=>{
+    const ra=row.raw(a), rb=row.raw(b); let wa=false,wb=false;
+    if(!row.noWin && ra!=null && rb!=null && ra!==rb){ wa=ra<rb; wb=!wa; } // lower is better on every scored row
+    return `<tr><td class="vmetric">${row.k}</td>${cell(row.get(a),wa)}${cell(row.get(b),wb)}</tr>`;
+  }).join("");
+  let verdict="";
+  if(a.awt!=null && b.awt!=null){
+    const diff=Math.abs(a.awt-b.awt); const w=a.awt<=b.awt?a:b, l=w===a?b:a;
+    verdict = diff<1
+      ? `The <b>${a.route_id}</b> and <b>${b.route_id}</b> are about even — roughly ${a.awt.toFixed(0)} min either way.`
+      : `The <b>${w.route_id}</b> is the steadier ride: about <b>${w.awt.toFixed(0)} min</b> typical wait vs <b>${l.awt.toFixed(0)} min</b> on the ${l.route_id}.`;
+  }
+  const team=r=>`<div class="vteam">${bullet(r.route_id,true)}<div class="vtnm">${r.long_name||r.route_id}</div></div>`;
+  rep.innerHTML=`
+    <div class="ybcard">
+      <a class="ybback" id="vsBack">← back to the ${a.route_id}</a>
+      <table class="vstable">
+        <thead><tr><th></th><th>${team(a)}</th><th>${team(b)}</th></tr></thead>
+        <tbody>${trs}</tbody>
+      </table>
+      ${verdict?`<p class="ybverdict" style="margin-top:14px">${verdict}</p>`:""}
+      <div class="ybvsbar">
+        <span class="muted">Swap the second route</span>
+        <input id="ybVs" class="search ybvsinput" list="ybList" placeholder="another route…" autocomplete="off">
+      </div>
+      <p class="obsnote">Lower is better on every scored row; <b>✓</b> marks the better route. Scheduled gap is context — how often each is <em>meant</em> to run. See <a id="ybMethods2" style="color:var(--accent);cursor:pointer">Methods</a>.</p>
+    </div>`;
+  document.getElementById("vsBack").addEventListener("click",()=>ybShow(a,awts));
+  const m=document.getElementById("ybMethods2"); if(m)m.addEventListener("click",()=>setPage("methods"));
+  wireVsInput(a,awts);
+}
+// wire the "compare with" box present in both single and compare views
+function wireVsInput(a,awts){
+  const vs=document.getElementById("ybVs"); if(!vs)return;
+  const doVs=()=>{const q=(vs.value||"").trim().toUpperCase(); if(!q)return;
+    const r2=DATA.routes.find(x=>x.route_id.toUpperCase()===q)||DATA.routes.find(x=>x.route_id.toUpperCase().startsWith(q));
+    if(r2 && r2.route_id!==a.route_id) ybCompare(a,r2,awts);};
+  vs.addEventListener("change",doVs); vs.addEventListener("keydown",e=>{if(e.key==="Enter")doVs();});
+}
 function ybShow(r, awts){
   const rep=document.getElementById("ybReport");
   const thin=r.n_headways<THIN_N*4;
@@ -1481,10 +1552,14 @@ function ybShow(r, awts){
       ${dirSplit}
       ${tod}
       ${stopList}
+      <div class="ybvsbar">
+        <span class="muted">Compare the ${r.route_id} with</span>
+        <input id="ybVs" class="search ybvsinput" list="ybList" placeholder="another route…" autocomplete="off">
+      </div>
       <p class="obsnote">These are bus-arrival patterns, not counts of riders. A stop with few buses has a smaller, noisier sample. See <a id="ybMethods" style="color:var(--accent);cursor:pointer">Methods</a>.</p>
     </div>`;
   const m=document.getElementById("ybMethods"); if(m)m.addEventListener("click",()=>setPage("methods"));
-  rep.querySelectorAll(".ybstop").length; // noop
+  if(r.awt!=null) wireVsInput(r,awts);
 }
 
 /* ===================== Weather (honest day-level finding) ===================== */
