@@ -1066,6 +1066,28 @@ function ybShow(r, awts){
   rep.querySelectorAll(".ybstop").length; // noop
 }
 
+/* ===================== Weather (honest day-level finding) ===================== */
+function weatherBlock(){
+  const W=DATA.weather; if(!W) return "";
+  const d=W.daily_wait_vs_precip||{}, wv=W.wet_vs_dry_min||{};
+  const real=Math.abs(d.controlled_pearson)>=0.20 && d.controlled_pearson*d.raw_pearson>0;
+  const sgn=x=>(x>0?"+":"")+x;
+  return `<h3 style="margin-top:30px">Does weather make it worse?</h3>
+    <p>I pulled NYC's daily weather (${W.weather_source}) for all <b>${W.weekdays}</b> weekdays and asked the obvious question:
+       do riders wait longer when it rains? The catch is the same coverage drift from above — so I only compare days after
+       <b>removing that drift</b> (a time trend), daily coverage, and day-of-week. The number that counts is the <i>controlled</i> one,
+       not the raw one.</p>
+    <div class="hero">
+      <div class="stat"><div class="big">${W.wet_days}</div><div class="lbl">rainy weekdays<br>(≥${W.wet_day_threshold_mm}mm) of ${W.weekdays}</div></div>
+      <div class="stat hl"><div class="big">${sgn(wv.controlled_delta)}<span style="font-size:15px"> min</span></div>
+        <div class="lbl">wait on rainy days<br>vs dry (drift removed)</div></div>
+      <div class="stat"><div class="big">${sgn(d.controlled_pearson)}</div><div class="lbl">wait-vs-rain correlation<br>controlled (raw ${sgn(d.raw_pearson)})</div></div>
+      <div class="stat"><div class="big">${sgn(W.cold_day_controlled_pearson_wait_vs_tmin)}</div><div class="lbl">wait vs temperature<br>(− = colder, longer)</div></div>
+    </div>
+    <p class="${real?'eg':'warn'}" ${real?'style="border-color:#214a37;background:#11201a"':''}>
+      <b>${real?"A real, if modest, weather effect.":"An honest null — and that's the finding."}</b> ${W.verdict}</p>`;
+}
+
 /* ===================== Prediction (the honest model) ===================== */
 function renderPredict(){
   const body=document.getElementById("predictBody");
@@ -1113,7 +1135,8 @@ function renderPredict(){
     <p class="eg"><b>How it could be truly tested going forward.</b> Everything above is validated on held-out routes, not the future.
        The honest forward test is a <i>shadow</i> run: let the recorder keep collecting, have the model predict in advance, and score
        those predictions against what actually happens — exactly how a serious delay model proves itself. The pieces are saved
-       (<code>model/out/predictor.joblib</code>) so that test can run.</p>`;
+       (<code>model/out/predictor.joblib</code>) so that test can run.</p>
+    ${weatherBlock()}`;
   const pm=document.getElementById("pMethods"); if(pm)pm.addEventListener("click",()=>setPage("methods"));
 }
 
@@ -1160,6 +1183,9 @@ def main() -> None:
     pred_path = ROOT / "model" / "out" / "predictor_report.json"
     if pred_path.exists():
         data["predictor"] = json.loads(pred_path.read_text())
+    wx_path = ROOT / "model" / "out" / "weather_report.json"
+    if wx_path.exists():
+        data["weather"] = json.loads(wx_path.read_text())
     shapes_path = ROOT / "metric" / "out" / "route_shapes.json"
     shapes = json.loads(shapes_path.read_text()) if shapes_path.exists() else {}
     html = (TEMPLATE
