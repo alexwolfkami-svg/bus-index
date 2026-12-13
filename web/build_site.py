@@ -290,8 +290,15 @@ TEMPLATE = r"""<!DOCTYPE html>
   .g-A{color:#2e7d54}.g-B{color:#5c8a3a}.g-C{color:#b8860b}.g-D{color:#c56a1a}.g-F{color:#c0392b}
   /* lead story */
   .lead{max-width:1060px;margin:0 auto;padding:26px 22px 0}
-  .masthead{margin:0 0 10px}
-  .masthead svg{width:clamp(210px,30vw,300px);height:auto;display:block}
+  .leadwrap{display:grid;grid-template-columns:1fr 300px;gap:32px;align-items:stretch}
+  .leadmain{min-width:0}
+  .leadphoto{margin:0;display:flex;flex-direction:column;min-height:100%}
+  .leadphoto img{width:100%;flex:1 1 auto;min-height:0;height:100%;object-fit:cover;display:block;
+    border:1px solid var(--line);filter:grayscale(1) contrast(1.05) brightness(1.03);mix-blend-mode:multiply}
+  .leadphoto figcaption{font-family:var(--mono);font-size:10px;line-height:1.45;color:var(--muted);
+    margin-top:7px;letter-spacing:.02em}
+  @media(max-width:780px){.leadwrap{grid-template-columns:1fr;gap:18px}
+    .leadphoto{order:-1;max-width:340px}.leadphoto img{height:auto;max-height:300px}}
   .lead .hed{font-family:var(--serif);font-weight:500;font-size:clamp(34px,5.4vw,60px);line-height:1.02;
     letter-spacing:-.022em;margin:10px 0 0;max-width:15ch}
   .lead .deck{font-size:18px;line-height:1.55;color:#2a2a2a;max-width:66ch;margin:16px 0 0;font-weight:400}
@@ -1108,24 +1115,7 @@ const SORTS=[
   {k:"bunch", n:"Most bunching", f:(a,b)=>b.avg_cv-a.avg_cv},
 ];
 let _homeN=14, _homeBoro="all", _homeSort="worst", _homeQ="", _homeFocus=false;
-const BUS_SVG=`<svg viewBox="0 0 380 120" role="img" aria-label="A New York City bus">
-  <line x1="4" y1="104" x2="376" y2="104" stroke="#1f1b16" stroke-width="2.5"/>
-  <rect x="10" y="22" width="352" height="66" rx="9" fill="#2850ad"/>
-  <rect x="10" y="73" width="352" height="5" fill="#ffffff2b"/>
-  <rect x="22" y="34" width="300" height="28" rx="3" fill="#eaf1fb"/>
-  <g stroke="#2850ad" stroke-width="3.2">
-    <line x1="74" y1="34" x2="74" y2="62"/><line x1="126" y1="34" x2="126" y2="62"/>
-    <line x1="178" y1="34" x2="178" y2="62"/><line x1="230" y1="34" x2="230" y2="62"/>
-    <line x1="282" y1="34" x2="282" y2="62"/></g>
-  <rect x="330" y="34" width="24" height="28" rx="3" fill="#eaf1fb"/>
-  <rect x="22" y="25" width="104" height="9" rx="1.5" fill="#141414"/>
-  <text x="27" y="32.4" font-family="'IBM Plex Mono',monospace" font-size="7.2" fill="#ffb24d" letter-spacing="1.4">BUS INDEX</text>
-  <rect x="150" y="62" width="30" height="26" fill="#1c3b88"/><line x1="165" y1="62" x2="165" y2="88" stroke="#eaf1fb" stroke-width="1.6"/>
-  <rect x="250" y="62" width="30" height="26" fill="#1c3b88"/><line x1="265" y1="62" x2="265" y2="88" stroke="#eaf1fb" stroke-width="1.6"/>
-  <circle cx="356" cy="80" r="3.4" fill="#ffd36b"/>
-  <circle cx="92" cy="90" r="16" fill="#1a1a1a"/><circle cx="92" cy="90" r="6.5" fill="#efe8d8"/>
-  <circle cx="300" cy="90" r="16" fill="#1a1a1a"/><circle cx="300" cy="90" r="6.5" fill="#efe8d8"/>
-</svg>`;
+const BUS_PHOTO="/*BUSPHOTO*/";
 function renderHome(){
   const body=document.getElementById("homeBody");
   const scored=DATA.routes.filter(r=>r.awt!=null);
@@ -1188,7 +1178,8 @@ function renderHome(){
     <div class="filterbar nb"><div class="fgroup"><span class="flabel">Borough</span>${boroTabs}</div></div>`;
   body.innerHTML=`
     <div class="lead">
-      <div class="masthead">${BUS_SVG}</div>
+     <div class="leadwrap">
+      <div class="leadmain">
       <div class="kicker">Bus Index · an independent reliability record · ${S.days} days of NYC buses</div>
       <h1 class="hed">The timetable implies a ${Math.round(swtMed)}-minute wait.<br>You wait ${Math.round(awtMed)}.</h1>
       <div class="leadgrid">
@@ -1207,6 +1198,12 @@ function renderHome(){
           <div class="source">Source: MTA Bus Time, ${S.days} days to Dec 2026. Wait = (headway÷2)(1+CV²).</div>
         </div>
       </div>
+      </div>
+      <figure class="leadphoto">
+        <img src="${BUS_PHOTO}" alt="An MTA bus on Broadway in Lower Manhattan, its destination sign reading M22 Battery Park City">
+        <figcaption>M22 on Broadway, Lower Manhattan.<br>Photo: Kidfly182 · CC BY 4.0 · via Wikimedia Commons</figcaption>
+      </figure>
+     </div>
     </div>
     <hr class="rule">
     <div class="league">
@@ -1460,10 +1457,14 @@ def main() -> None:
         data["weather"] = json.loads(wx_path.read_text())
     shapes_path = ROOT / "metric" / "out" / "route_shapes.json"
     shapes = json.loads(shapes_path.read_text()) if shapes_path.exists() else {}
+    import base64 as _b64
+    bus_img = ROOT / "web" / "assets" / "bus-broadway.jpg"
+    bus_datauri = ("data:image/jpeg;base64," + _b64.b64encode(bus_img.read_bytes()).decode("ascii")) if bus_img.exists() else ""
     html = (TEMPLATE
             .replace("/*DATA*/", json.dumps(data))
             .replace("/*SHAPES*/", json.dumps(shapes, separators=(",", ":")))
             .replace("/*STATIC*/", "true" if static else "false")
+            .replace("/*BUSPHOTO*/", bus_datauri)
             .replace("<!--ANALYTICS-->", analytics_snippet(static)))
     OUT.write_text(html)
     print(f"wrote {OUT}  ({len(html)//1024} KB){'  [STATIC build: Live removed, no /api calls]' if static else ''}")
