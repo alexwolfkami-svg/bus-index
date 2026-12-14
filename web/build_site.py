@@ -432,7 +432,7 @@ TEMPLATE = r"""<!DOCTYPE html>
   .leaflet-popup-content-wrapper{background:var(--panel-solid);color:var(--txt);border:1px solid var(--line)}
   .leaflet-popup-tip{background:var(--panel-solid)}
   .pop b{font-size:14px}.pop .g{color:var(--muted);font-size:12px}
-  @media(max-width:820px){#panel{left:12px;right:12px;width:auto;top:94px;bottom:auto;max-height:52%}
+  @media(max-width:820px){#panel{left:12px;right:12px;width:auto;top:64px;bottom:auto;max-height:52%}
     #legend{display:none} .pill{display:none} nav button{padding:8px 9px}}
 
   /* ---------- phones: scrollable nav + map panel as a bottom sheet ---------- */
@@ -570,6 +570,20 @@ TEMPLATE = r"""<!DOCTYPE html>
   table.lg .bul{font-size:13.5px;padding:3px 8px}
   table.lg th{padding-top:12px;padding-bottom:9px}
   table.lg tbody tr:first-child td{padding-top:15px}
+  /* phones: drop the league table's non-essential columns so it fits (and let it
+     scroll inside its own box as a safety net, instead of widening the whole page) */
+  @media(max-width:640px){
+    .league{overflow-x:auto;-webkit-overflow-scrolling:touch;padding-left:16px;padding-right:16px}
+    table.lg th:nth-child(1),table.lg td:nth-child(1),
+    table.lg th:nth-child(3),table.lg td:nth-child(3),
+    table.lg th:nth-child(5),table.lg td:nth-child(5),
+    table.lg th:nth-child(8),table.lg td:nth-child(8){display:none}
+    table.lg td,table.lg th{padding-left:9px;padding-right:9px}
+    table.lg td{font-size:13px}
+    table.lg .rt{font-size:14px}
+    table.lg .gcell{font-size:22px}
+    table.lg .pw{font-size:15px}
+  }
   .lgfoot{display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-top:12px}
   .lgmore{font-family:var(--mono);font-size:12px;color:var(--accent);cursor:pointer;background:none;border:0;padding:6px 0}
   .svblock{margin-top:22px;max-width:520px}
