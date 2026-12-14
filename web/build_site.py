@@ -385,6 +385,16 @@ TEMPLATE = r"""<!DOCTYPE html>
   .fibar{background:var(--chip);border-radius:6px;height:16px;overflow:hidden}
   .fifill{height:100%;background:linear-gradient(90deg,var(--accent2),var(--accent));border-radius:6px;transition:width .6s cubic-bezier(.2,.7,.2,1)}
   @media(max-width:620px){.firow{grid-template-columns:120px 1fr}.fik{font-size:11px}}
+  /* collapsible deep-dive (progressive disclosure on the Prediction page) */
+  .deepdive{margin-top:20px;border-top:1px solid var(--line)}
+  .deepdive>summary{list-style:none;cursor:pointer;padding:15px 0;font-family:var(--mono);
+    font-size:13px;color:var(--accent);font-weight:600;user-select:none}
+  .deepdive>summary::-webkit-details-marker{display:none}
+  .deepdive>summary:hover{color:var(--accent2)}
+  .deepdive .dd-close{display:none}
+  .deepdive[open]>summary .dd-open{display:none}
+  .deepdive[open]>summary .dd-close{display:inline}
+  .deepdive .dd-body{padding-top:4px}
   /* partial-dependence small multiples: how the model bends the wait */
   .pdgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(248px,1fr));gap:14px;margin:10px 0 6px}
   .pdcard{background:var(--panel-solid);border:1px solid var(--line);border-radius:12px;padding:12px 13px 10px}
@@ -877,7 +887,7 @@ async function openStopDetail(id){
         <td><span class="score ${hasEwt(d.e)?'':'nd'}" style="background:${colRouteE(d.e)};min-width:38px;font-size:11.5px">${hasEwt(d.e)?"+"+d.e.toFixed(1):"—"}</span></td></tr>`).join("")
       +`</tbody></table>`;
   }
-  html+=`<div class="count" style="margin-top:12px">live timetable — next buses</div><div id="arrBox2" class="count">loading…</div>`;
+  if(!STATIC) html+=`<div class="count" style="margin-top:12px">live timetable — next buses</div><div id="arrBox2" class="count">loading…</div>`;
   pbody.innerHTML=html;
   document.getElementById("backWorst").addEventListener("click",()=>{pEye.textContent="NYC Bus Reliability";pageMap();});
   if(STATIC)return;
@@ -959,7 +969,7 @@ function setPage(p){
     else pn.style.display="none";
   }
 }
-const PAGES=["home","yourbus","map","routes","predict","live","methods"];
+const PAGES=STATIC?["home","yourbus","map","routes","predict","methods"]:["home","yourbus","map","routes","predict","live","methods"];
 const PAGELABEL={home:"Home",yourbus:"Your Bus",map:"Map",routes:"Routes",predict:"Prediction",live:"Live",methods:"Methods"};
 const FPID={home:"pageHome",yourbus:"pageYourbus",routes:"pageRoutes",predict:"pagePredict",methods:"pageMethods",overview:"pageOverview"};
 document.querySelectorAll("nav button").forEach(b=>b.addEventListener("click",()=>setPage(b.dataset.page)));
@@ -2091,6 +2101,12 @@ function renderPredict(){
            timetable is kept. That's genuine skill from structure alone, not a fluke — but it's a modest edge, not fortune-telling, and
            I'm not going to dress it up as more.`
         : `It failed to beat guessing the average, so I'm not shipping it as a predictor. Reporting that is the point.`}</p>
+    <p class="eg" style="margin-top:24px"><b>The short version.</b> From structure alone the model beats a naïve guess by a modest,
+       honest margin. The full breakdown below shows what actually drives your wait (route shape, how often it's scheduled, the hour),
+       why I left out season and trend, and an honest weather null — the rigor behind the number, not a crystal ball.</p>
+    <details class="deepdive">
+      <summary><span class="dd-open">Show the full analysis ↓</span><span class="dd-close">Hide the analysis ↑</span></summary>
+      <div class="dd-body">
     <h3>What actually drives the prediction</h3>
     <div class="fiwrap">${Object.entries(fi).map(([k,v])=>`<div class="firow">
        <div class="fik">${nice[k]||k}</div>
@@ -2106,7 +2122,9 @@ function renderPredict(){
        The honest forward test is a <i>shadow</i> run: let the recorder keep collecting, have the model predict in advance, and score
        those predictions against what actually happens — exactly how a serious delay model proves itself. The pieces are saved
        (<code>model/out/predictor.joblib</code>) so that test can run.</p>
-    ${weatherBlock()}`;
+    ${weatherBlock()}
+      </div>
+    </details>`;
   wireForecast();
   const pm=document.getElementById("pMethods"); if(pm)pm.addEventListener("click",()=>setPage("methods"));
 }
