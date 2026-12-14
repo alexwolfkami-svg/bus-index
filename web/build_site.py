@@ -86,23 +86,7 @@ TEMPLATE = r"""<!DOCTYPE html>
     border-radius:2px;cursor:pointer;color:var(--txt);font-size:15px;line-height:1;display:flex;
     align-items:center;justify-content:center;padding:0;transition:border-color .15s,background .15s}
   .themebtn:hover{border-color:var(--accent)}
-  #ticker{position:absolute;top:56px;left:0;right:0;height:30px;z-index:1150;overflow:hidden;
-    background:#e7dfcd;border-bottom:1px solid var(--line);display:flex;align-items:center;
-    -webkit-mask-image:linear-gradient(90deg,transparent,#000 4%,#000 96%,transparent);
-    mask-image:linear-gradient(90deg,transparent,#000 4%,#000 96%,transparent)}
-  #tickerTrack{display:inline-flex;gap:34px;white-space:nowrap;will-change:transform;
-    animation:tick 60s linear infinite;font-size:12.5px;color:var(--muted);font-weight:600;padding-left:34px}
-  #ticker:hover #tickerTrack{animation-play-state:paused}
-  #tickerTrack .ti{display:inline-flex;gap:8px;align-items:center}
-  #tickerTrack .ti::before{content:"";width:4px;height:4px;border-radius:50%;background:var(--line);flex:none}
-  #tickerTrack .ti b{color:var(--accent);font-variant-numeric:tabular-nums}
-  #tickerTrack .ti.g b{color:var(--good)}
-  #tickerTrack .ti .pulse{width:6px;height:6px;border-radius:50%;background:var(--accent);
-    box-shadow:0 0 0 0 var(--accent);animation:pulse 1.8s ease-out infinite}
-  @keyframes tick{from{transform:translateX(0)}to{transform:translateX(-50%)}}
-  @keyframes pulse{0%{box-shadow:0 0 0 0 #ff7d3380}70%{box-shadow:0 0 0 7px #ff7d3300}100%{box-shadow:0 0 0 0 #ff7d3300}}
-  @media(prefers-reduced-motion:reduce){#tickerTrack{animation:none}}
-  #map{position:absolute;inset:86px 0 0 0;background:var(--bg);z-index:1}
+  #map{position:absolute;inset:56px 0 0 0;background:var(--bg);z-index:1}
   /* tint the Positron tiles toward the site's warm paper so the map reads as the same sheet */
   /* light: muted paper tint, dialled DOWN from the old eye-searing brightness */
   #map .leaflet-tile-pane{filter:sepia(.30) saturate(.58) brightness(.90) contrast(.90) hue-rotate(-6deg)}
@@ -115,7 +99,7 @@ TEMPLATE = r"""<!DOCTYPE html>
   #legend .waitbar{background:linear-gradient(90deg,rgb(26,176,110),rgb(90,165,95),rgb(150,150,96),rgb(209,141,47),rgb(221,68,62))}
   #legend .ends{display:flex;justify-content:space-between}
   #legend .dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--live);margin-right:6px}
-  #panel{position:absolute;top:98px;right:12px;bottom:12px;width:388px;z-index:1000;
+  #panel{position:absolute;top:68px;right:12px;bottom:12px;width:388px;z-index:1000;
     background:var(--panel);backdrop-filter:blur(12px);border:1px solid var(--line);
     border-radius:16px;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 18px 50px #0009}
   .sheetgrip{display:none}
@@ -231,7 +215,7 @@ TEMPLATE = r"""<!DOCTYPE html>
     font-size:11px;font-weight:600;padding:4px 4px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
   #panel table.dt th.l,#panel table.dt td.l{text-align:left}
   #panel table.dt td{padding:6px 4px;border-bottom:1px solid #241f17;font-size:12.5px;text-align:right;vertical-align:top}
-  .fullpage{position:absolute;inset:86px 0 0 0;z-index:5;overflow:auto;background:var(--bg);display:none;scroll-behavior:smooth}
+  .fullpage{position:absolute;inset:56px 0 0 0;z-index:5;overflow:auto;background:var(--bg);display:none;scroll-behavior:smooth}
   .pagenav{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);z-index:1200;display:none;
     align-items:center;gap:9px;cursor:pointer;background:var(--accent);border:1px solid var(--accent);color:#fff;
     border-radius:24px;padding:13px 26px;box-shadow:0 8px 26px #00000033;font-family:var(--mono);font-size:14px;
@@ -648,7 +632,6 @@ TEMPLATE = r"""<!DOCTYPE html>
 </header>
 <div id="pageNav" class="pagenav" title="Next page"><span class="pnhint">Next</span><span class="pnlabel"></span><span class="pnarrow">→</span></div>
 
-<div id="ticker"><div id="tickerTrack"></div></div>
 <div id="map"></div>
 <div id="legend"></div>
 
@@ -746,24 +729,9 @@ const waitArr=DATA.routes.map(r=>r.awt).filter(hasEwt).sort((a,b)=>a-b);
 const cityWait = waitArr.length? waitArr[Math.floor(waitArr.length/2)] : null;
 const VAL = DATA.validation || null;
 
-/* live wire ticker ("The Rail"-style) */
+/* live counts (ticker removed; these are still tracked for the live panel) */
 let liveCount=0, alertCount=0;
-function tickerItems(){
-  const out=[], w=DATA.routes.filter(r=>hasEwt(r.ewt));
-  if(liveCount)out.push(`<span class="pulse"></span> <b>${fmt(liveCount)}</b> buses live now`);
-  if(cityEwt!=null)out.push(`Citywide, buses run <b>${cityEwt>0?"+":""}${cityEwt.toFixed(1)} min</b> behind schedule`);
-  if(w[0])out.push(`Worst route <b>${w[0].route_id}</b> ${w[0].long_name||""} — <b>+${w[0].ewt.toFixed(1)} min</b>`);
-  const ws=DATA.worst_stops[0]; if(ws)out.push(`Worst stop <b>${ws.route_id}</b> ${ws.name} — <b>+${ws.ewt.toFixed(1)} min</b>`);
-  if(alertCount)out.push(`<b>${alertCount}</b> active MTA service changes`);
-  out.push(`Built on <b>${fmt(T.rows)}</b> GPS pings over <b>${S.days}</b> days`);
-  w.slice(1,7).forEach(r=>out.push(`${r.route_id} <b>+${r.ewt.toFixed(1)}</b>`));
-  return out;
-}
-function renderTicker(){
-  const el=document.getElementById("tickerTrack"); if(!el)return;
-  const html=tickerItems().map(t=>`<span class="ti">${t}</span>`).join("");
-  el.innerHTML=html+html; // duplicated for a seamless loop
-}
+function renderTicker(){} /* ticker removed per design */
 
 /* map */
 const map=L.map("map",{preferCanvas:true}).setView([40.705,-73.95],11);
