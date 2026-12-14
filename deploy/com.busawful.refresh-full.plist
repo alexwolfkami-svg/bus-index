@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  macOS launchd LaunchAgent: WEEKLY full rescan of Bus Index.
+
+  Runs `./refresh.sh --full`, which re-scans the whole 226M-row archive and
+  rebuilds the slow-moving pieces that the daily fast job does NOT touch:
+    - route_index.json  -> the headline totals (pings, days, "through <date>"),
+                           the league table, per-stop / per-route metrics
+    - mta_validation.json, route_shapes.json, the weather studies, the predictor
+
+  This is what makes the "226,041,567 pings · 120 days · through Dec 13" header
+  (and the whole route table) advance over time. The daily job (05:40) keeps the
+  forecast fresh; this weekly job advances the archive-wide numbers.
+
+  Heavy: a few minutes, reads all parquet, ~4GB DuckDB. Scheduled for Sunday
+  03:30 (before the 05:40 daily job) so the week starts on fresh full numbers.
+  Like the daily job it auto-commits + pushes, so Cloudflare redeploys. The Mac
+  must be awake at 03:30 Sunday.
+
+  Install:
+    cp deploy/com.busawful.refresh-full.plist ~/Library/LaunchAgents/
+    launchctl load -w ~/Library/LaunchAgents/com.busawful.refresh-full.plist
+
+  Stop / uninstall:
+    launchctl unload -w ~/Library/LaunchAgents/com.busawful.refresh-full.plist
+
+  Paths are hardcoded to this install; update them if you move the project.
+-->
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.busawful.refresh-full</string>
+
+    <key>ProgramArguments</key>
+    <array>
+        <string>/bin/bash</string>
+        <string>/Users/alexanderwolfowitz/Projects/busawful/refresh.sh</string>
+        <string>--full</string>
+    </array>
+
+    <key>WorkingDirectory</key>
+    <string>/Users/alexanderwolfowitz/Projects/busawful</string>
+
+    <!-- Run weekly: Sunday (Weekday 0) at 03:30 local time. -->
+    <key>StartCalendarInterval</key>
+    <dict>
+        <key>Weekday</key>
+        <integer>0</integer>
+        <key>Hour</key>
+        <integer>3</integer>
+        <key>Minute</key>
+        <integer>30</integer>
+    </dict>
+
+    <key>StandardOutPath</key>
+    <string>/Users/alexanderwolfowitz/Projects/busawful/logs/refresh.log</string>
+    <key>StandardErrorPath</key>
+    <string>/Users/alexanderwolfowitz/Projects/busawful/logs/refresh.log</string>
+</dict>
+</plist>
