@@ -22,3 +22,6 @@ venv/
 all_buses_now.png
 m15_scatter.png
 recent_buses.csv
+
+# Built site — Cloudflare Pages generates this from committed reports
+web/index.html

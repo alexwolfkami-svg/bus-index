@@ -25,11 +25,15 @@ DATA = ROOT / "metric" / "out" / "route_index.json"
 OUT = Path(__file__).resolve().parent / "index.html"
 
 TEMPLATE = r"""<!DOCTYPE html>
-<html lang="en" data-theme="dark">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Bus Index — NYC bus reliability</title>
+<script>/* set theme before first paint: saved choice, else match the OS */
+(function(){try{var s=localStorage.getItem("bi-theme");
+  var t=s||(window.matchMedia&&matchMedia("(prefers-color-scheme:dark)").matches?"dark":"light");
+  document.documentElement.setAttribute("data-theme",t);}catch(e){document.documentElement.setAttribute("data-theme","light");}})();</script>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -39,9 +43,20 @@ TEMPLATE = r"""<!DOCTYPE html>
     --bg:#efe8d8; --panel:#f6efe1f2; --panel-solid:#f6efe1; --line:#d7cdb8;
     --txt:#1f1b16; --muted:#6f6555; --accent:#2850ad; --accent2:#3d66c4; --chip:#e5dcc7;
     --good:#2e7d54; --mid:#b8860b; --bad:#c0392b; --live:#1f1b16; --nodata:#e2d9c4;
+    --page:#e3d9c3; --thead:#e3d9c2; --mapstroke:#2a2418;
+    /* whisper-faint grayscale paper grain — reused on every "sheet" so nothing reads vacuum-flat */
+    --grain:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.5'/%3E%3C/svg%3E");
+    --paper-shadow:0 2px 3px #0000000d, 0 24px 60px -24px #00000026, 0 0 0 1px #0000000f;
+    --card-shadow:0 1px 2px #0000000a, 0 10px 26px -16px #00000022;
     --serif:"Newsreader",Georgia,"Times New Roman",serif;
     --sans:"Public Sans",-apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif;
     --mono:"IBM Plex Mono",ui-monospace,"SF Mono",Menlo,monospace;
+  }
+  :root[data-theme="dark"]{
+    --bg:#16130e; --panel:#1f1b14f2; --panel-solid:#1f1b14; --line:#39322621;
+    --line:#3a3327; --txt:#ece3d1; --muted:#9d917a; --accent:#7f9fea; --accent2:#9ab3ef;
+    --chip:#241f17; --good:#54b183; --mid:#d6a53e; --bad:#e26b60; --live:#ece3d1;
+    --nodata:#2a241b; --page:#0f0d09; --thead:#241f16; --mapstroke:#000000;
   }
   *{box-sizing:border-box}
   html,body{height:100%;margin:0}
@@ -65,8 +80,12 @@ TEMPLATE = r"""<!DOCTYPE html>
     border-radius:20px;padding:5px 12px;font-size:12px;color:var(--muted)}
   .pill b{color:var(--txt);font-variant-numeric:tabular-nums}
   .pill{border-radius:2px}
-  .pill.fresh{color:var(--good);border-color:#bcd6c6;background:#e9f1ec}
+  .pill.fresh{color:var(--good);border-color:var(--line);background:var(--chip)}
   .pill.fresh::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--good)}
+  .themebtn{width:34px;height:34px;flex:none;border:1px solid var(--line);background:var(--chip);
+    border-radius:2px;cursor:pointer;color:var(--txt);font-size:15px;line-height:1;display:flex;
+    align-items:center;justify-content:center;padding:0;transition:border-color .15s,background .15s}
+  .themebtn:hover{border-color:var(--accent)}
   #ticker{position:absolute;top:56px;left:0;right:0;height:30px;z-index:1150;overflow:hidden;
     background:#e7dfcd;border-bottom:1px solid var(--line);display:flex;align-items:center;
     -webkit-mask-image:linear-gradient(90deg,transparent,#000 4%,#000 96%,transparent);
@@ -85,10 +104,12 @@ TEMPLATE = r"""<!DOCTYPE html>
   @media(prefers-reduced-motion:reduce){#tickerTrack{animation:none}}
   #map{position:absolute;inset:86px 0 0 0;background:var(--bg);z-index:1}
   /* tint the Positron tiles toward the site's warm paper so the map reads as the same sheet */
-  #map .leaflet-tile-pane{filter:sepia(.38) saturate(.72) brightness(1.03) contrast(.94) hue-rotate(-8deg)}
+  /* light: muted paper tint, dialled DOWN from the old eye-searing brightness */
+  #map .leaflet-tile-pane{filter:sepia(.30) saturate(.58) brightness(.90) contrast(.90) hue-rotate(-6deg)}
+  :root[data-theme="dark"] #map .leaflet-tile-pane{filter:saturate(.7) brightness(.82) contrast(1.04) sepia(.16) hue-rotate(-6deg)}
   #legend{position:absolute;left:14px;bottom:16px;z-index:1000;background:var(--panel);
     border:1px solid var(--line);border-radius:12px;padding:10px 12px;font-size:11px;color:var(--muted);
-    backdrop-filter:blur(8px)}
+    backdrop-filter:blur(8px);box-shadow:var(--card-shadow)}
   #legend .bar{height:9px;width:200px;border-radius:5px;margin:5px 0;
     background:linear-gradient(90deg,var(--good),var(--mid),var(--bad))}
   #legend .waitbar{background:linear-gradient(90deg,rgb(26,176,110),rgb(90,165,95),rgb(150,150,96),rgb(209,141,47),rgb(221,68,62))}
@@ -97,6 +118,7 @@ TEMPLATE = r"""<!DOCTYPE html>
   #panel{position:absolute;top:98px;right:12px;bottom:12px;width:388px;z-index:1000;
     background:var(--panel);backdrop-filter:blur(12px);border:1px solid var(--line);
     border-radius:16px;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 18px 50px #0009}
+  .sheetgrip{display:none}
   .ptop{padding:16px 16px 13px;border-bottom:1px solid var(--line)}
   .ptop .eye{color:var(--accent);font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase}
   .ptop h1{margin:4px 0 0;font-size:20px;letter-spacing:-.01em;line-height:1.2}
@@ -121,7 +143,63 @@ TEMPLATE = r"""<!DOCTYPE html>
     color:var(--accent2);opacity:.85;white-space:nowrap;cursor:help}
   .samp{font-variant-numeric:tabular-nums;font-size:12px;text-align:right}
   .samp.thin{color:var(--bad);opacity:.8}
+  .rmorewrap{display:flex;justify-content:center;margin:14px 0 2px}
+  .rmorebtn{background:var(--chip);border:1px solid var(--line);color:var(--txt);
+    padding:10px 20px;border-radius:999px;font:700 13px var(--sans);letter-spacing:.01em;cursor:pointer;transition:border-color .15s,background .15s}
+  .rmorebtn:hover{border-color:var(--accent);background:var(--panel)}
   .rfoot{color:var(--muted);font-size:11.5px;line-height:1.6;margin:10px 2px 0;max-width:860px}
+  /* ---- forecast (the week ahead) ---- */
+  .fcbig{display:flex;align-items:center;gap:20px;background:var(--chip);border:1px solid var(--line);
+    border-left:4px solid var(--accent);border-radius:14px;padding:16px 20px;margin:4px 0 12px;box-shadow:var(--card-shadow)}
+  .fcbn{font:800 46px var(--serif);line-height:1;color:var(--accent);white-space:nowrap}
+  .fcbn span{font-size:16px;font-weight:600;color:var(--muted);margin-left:4px}
+  .fcbverdict{font-weight:800;font-size:18px;letter-spacing:-.01em}
+  .fcbverdict.v-ok{color:var(--txt)}.fcbverdict.v-good{color:var(--good)}.fcbverdict.v-bad{color:var(--bad)}
+  .fcbsub{color:var(--muted);font-size:13px;line-height:1.5;margin-top:3px}
+  .fcbsub b{color:var(--txt)}
+  .fcmore{margin:14px 0 2px;border-top:1px solid var(--line);padding-top:4px}
+  .fcmore>summary{cursor:pointer;list-style:none;padding:12px 2px;font-weight:700;font-size:14px;color:var(--accent);
+    display:flex;align-items:center;gap:8px}
+  .fcmore>summary::-webkit-details-marker{display:none}
+  .fcmore>summary::before{content:"▸";font-size:12px;transition:transform .15s}
+  .fcmore[open]>summary::before{transform:rotate(90deg)}
+  .fcmore>summary:hover{color:var(--accent2,var(--accent))}
+  @media(max-width:560px){.fcbig{gap:14px;padding:14px}.fcbn{font-size:38px}.fcbverdict{font-size:16px}}
+  .fccard{background:var(--chip);border:1px solid var(--line);border-radius:14px;padding:14px 14px 10px;margin:2px 0 6px}
+  .fcsvg{width:100%;height:auto;display:block}
+  .fcg{stroke:var(--line);opacity:.5}
+  .fcax{fill:var(--muted);font:10px var(--mono,monospace)}
+  .fcax.fcf{fill:var(--accent);font-weight:700}
+  .fcnow{stroke:var(--muted);stroke-width:1;stroke-dasharray:3 3;opacity:.6}
+  .fcla{fill:none;stroke:#6f6555;stroke-width:2;stroke-linejoin:round}
+  .fclf{fill:none;stroke:var(--accent);stroke-width:2.2;stroke-dasharray:5 4;stroke-linejoin:round}
+  .fckey{display:flex;gap:16px;flex-wrap:wrap;margin-top:6px;color:var(--muted);font-size:11px}
+  .fckey i{display:inline-block;vertical-align:middle;margin-right:5px}
+  .fckey .kd{width:9px;height:9px;border-radius:50%}
+  .fckey .ka{background:#6f6555}.fckey .kf{background:var(--accent)}
+  .fckey .kb{width:12px;height:9px;background:#2850ad;opacity:.12;border-radius:2px}
+  .fckey .kr{width:5px;height:11px;background:#2850ad;opacity:.3;border-radius:1px}
+  .fclook{margin:14px 0 4px}
+  .fcll{font-weight:700;font-size:13.5px;margin-bottom:7px}
+  .fclook .search{width:100%;max-width:340px}
+  .fcrout{margin-top:10px}
+  .fcr{background:var(--chip);border:1px solid var(--line);border-radius:12px;padding:12px 14px;max-width:460px}
+  .fcrhead{display:flex;align-items:center;gap:9px;font-size:12.5px;margin-bottom:6px}
+  .fcspark{width:120px;height:30px;display:block;margin:2px 0 6px}
+  .fcrdays{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;text-align:center}
+  .fcrd{font:10px var(--mono,monospace);color:var(--muted)}
+  .fcrv{font-weight:800;font-size:15px;font-variant-numeric:tabular-nums}
+  .fcfac{display:flex;flex-direction:column;gap:9px}
+  .fcfrow{display:grid;grid-template-columns:150px 1fr 34px;gap:10px;align-items:center}
+  .fcfk{font-size:12.5px;color:var(--txt)}
+  .fcfb{height:12px;background:var(--nodata);border-radius:7px;overflow:hidden}
+  .fcff{height:100%;background:var(--accent);border-radius:7px}
+  .fcfv{font-weight:700;font-size:12.5px;text-align:right;font-variant-numeric:tabular-nums}
+  table.fcboro{width:100%;border-collapse:collapse;font-size:13px}
+  table.fcboro th,table.fcboro td{padding:7px 6px;text-align:center;border-bottom:1px solid var(--line)}
+  table.fcboro th.l,table.fcboro td.l{text-align:left}
+  table.fcboro th{color:var(--muted);font-weight:600;font-size:11px;text-transform:uppercase;letter-spacing:.03em}
+  @media(max-width:560px){.fcfrow{grid-template-columns:110px 1fr 30px;gap:7px}.fcfk{font-size:11.5px}}
   .rfoot .infq{margin-left:0}
   .obsnote{display:block;margin-top:5px;font-size:11px;color:var(--muted);opacity:.8}
   .obsnote.thin{color:var(--bad);opacity:.9}
@@ -212,6 +290,8 @@ TEMPLATE = r"""<!DOCTYPE html>
   .about .eg{background:var(--chip);border:1px solid var(--line);border-left:3px solid var(--accent);
     border-radius:8px;padding:11px 14px;color:var(--muted);font-size:14px;line-height:1.6;max-width:730px}
   .about .eg b{color:var(--txt)}
+  .about .egok{background:#11201a;border-left-color:#2e7d54;border-color:#214a37;color:#cfe6d8}
+  .about .egok b{color:#eafff4}
   .about ul.warn{list-style:none;padding-left:14px;max-width:760px}
   .about ul.warn li{color:var(--muted);font-size:14px;line-height:1.6;margin:9px 0}
   .about ul.warn li b{color:var(--txt)}
@@ -382,24 +462,33 @@ TEMPLATE = r"""<!DOCTYPE html>
                 mask-image:linear-gradient(90deg,#000 88%,transparent)}
     nav::-webkit-scrollbar{display:none}
     nav button{flex:none;white-space:nowrap;font-size:13px;padding:8px 9px}
-    /* map page: panel docks to the bottom as a scrollable sheet */
-    #panel{top:auto;left:0;right:0;bottom:0;width:auto;max-height:62%;
+    /* map page: panel is a collapsible bottom sheet so the MAP stays the hero */
+    #panel{top:auto;left:0;right:0;bottom:0;width:auto;max-height:74%;animation:none!important;
       border-radius:16px 16px 0 0;border-left:0;border-right:0;border-bottom:0;
-      box-shadow:0 -12px 32px #00000026}
-    #panel::before{content:"";position:absolute;top:7px;left:50%;transform:translateX(-50%);
-      width:42px;height:4px;border-radius:3px;background:var(--line);z-index:2}
-    .ptop{padding:18px 14px 11px}
+      box-shadow:0 -12px 32px #00000026;transition:transform .28s cubic-bezier(.2,.7,.2,1)}
+    #panel.collapsed{transform:translateY(calc(100% - 108px))!important}
+    .sheetgrip{display:block;flex:none;height:22px;position:relative;cursor:pointer}
+    .sheetgrip::before{content:"";position:absolute;top:8px;left:50%;transform:translateX(-50%);
+      width:42px;height:4px;border-radius:3px;background:var(--line)}
+    .ptop{padding:4px 14px 11px}
+    .ptop h1{font-size:18px}
     .ptop p{font-size:12.5px;display:-webkit-box;-webkit-line-clamp:5;-webkit-box-orient:vertical;overflow:hidden}
-    /* legend becomes a compact chip over the top-right of the map (keeps the metric toggle reachable) */
-    #legend{display:block;left:auto;right:8px;top:92px;bottom:auto;max-width:60%;padding:8px 10px;font-size:10.5px}
-    #legend .bar,#legend .waitbar{width:100%}
+    /* legend shrinks to a compact chip so it stops covering the map */
+    #legend{display:block;left:auto;right:8px;top:92px;bottom:auto;max-width:170px;padding:7px 9px;font-size:10px}
+    #legend>div:first-child{display:none}
+    #legend .bar,#legend .waitbar{width:100%;height:7px}
+    #legend .ends{font-size:9px}
+    #legend .metricTog{margin-top:6px!important}
+    #legend .metricTog button{padding:5px 7px;font-size:10px}
+    #legend label{margin-top:7px!important;font-size:10px}
     .pagenav{display:none!important}
   }
 
   /* ============ EDITORIAL LAYER (broadsheet × transit signage) ============ */
   header{backdrop-filter:saturate(1.1) blur(6px)}
   .mono{font-family:var(--mono);font-variant-numeric:tabular-nums}
-  hr.rule{border:0;border-top:1px solid var(--line);margin:26px 0}
+  hr.rule{border:0;border-top:1px solid var(--line);margin:26px 0;position:relative}
+  hr.rule::after{content:"";position:absolute;left:0;right:0;top:3px;border-top:1px solid var(--line);opacity:.5}
   hr.rule.heavy{border-top:2px solid var(--txt);margin:0 0 20px}
   .kicker{font-family:var(--mono);font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted)}
   .source{font-family:var(--mono);font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin-top:8px}
@@ -416,15 +505,20 @@ TEMPLATE = r"""<!DOCTYPE html>
   .g-A{color:#2e7d54}.g-B{color:#5c8a3a}.g-C{color:#b8860b}.g-D{color:#c56a1a}.g-F{color:#c0392b}
   /* lead story */
   /* home reads as a bright "sheet" sitting on a slightly darker desk, so the middle pops */
-  #pageHome{background:#e3d9c3}
+  #pageHome{background:var(--page)}
   #homeBody{max-width:1120px;margin:0 auto;min-height:100%;background:var(--bg);
-    box-shadow:0 0 0 1px #00000012, 0 2px 34px #0000000f}
+    position:relative;box-shadow:var(--paper-shadow)}
   #pageHome_foot{max-width:1120px}
   /* Your Bus: same "paper on a desk" framing — content column becomes the bright sheet */
-  #pageYourbus{background:#e3d9c3}
+  #pageYourbus{background:var(--page)}
   #pageYourbus .fp-inner{max-width:1120px;min-height:100%;background:var(--bg);
-    padding:28px 48px 60px;box-shadow:0 0 0 1px #00000012, 0 2px 34px #0000000f}
+    padding:28px 48px 60px;position:relative;box-shadow:var(--paper-shadow)}
   #pageYourbus_foot{max-width:1120px}
+  /* paper grain: a faint speckle layer under the content so the sheet doesn't read as flat vinyl */
+  #homeBody::before,#pageYourbus .fp-inner::before{content:"";position:absolute;inset:0;
+    background-image:var(--grain);background-size:180px 180px;opacity:.4;mix-blend-mode:soft-light;
+    pointer-events:none;z-index:0}
+  #homeBody>*,#pageYourbus .fp-inner>*{position:relative;z-index:1}
   @media(max-width:560px){#pageYourbus .fp-inner{padding:24px 18px 48px}}
   .lead{max-width:1060px;margin:0 auto;padding:26px 22px 0}
   .leadwrap{display:grid;grid-template-columns:1fr 340px;gap:34px;align-items:stretch}
@@ -438,7 +532,18 @@ TEMPLATE = r"""<!DOCTYPE html>
     .leadphoto{order:-1}.leadphoto img{min-height:0;height:320px}}
   .lead .hed{font-family:var(--serif);font-weight:500;font-size:clamp(34px,5.4vw,60px);line-height:1.02;
     letter-spacing:-.022em;margin:10px 0 0;max-width:15ch}
-  .lead .deck{font-size:18px;line-height:1.55;color:#2a2a2a;max-width:66ch;margin:16px 0 0;font-weight:400}
+  .lead .purpose{font-size:17px;line-height:1.52;color:var(--txt);max-width:62ch;margin:14px 0 2px;font-weight:400}
+  .lead .purpose b{font-weight:700}
+  .lead .purpose em{font-style:italic;color:var(--accent)}
+  /* drop cap — a hand-set opener so the page doesn't read as a generated template */
+  .lead .purpose::first-letter{float:left;font-family:var(--serif);font-weight:600;font-size:3em;
+    line-height:.72;margin:7px 11px 0 0;color:var(--accent)}
+  /* masthead folio: edition on the left, place/date on the right — deliberately two-ended, not centered */
+  .folio{display:flex;justify-content:space-between;align-items:baseline;gap:14px;flex-wrap:wrap}
+  .folio .kicker.r{text-align:right}
+  .folrule{border:0;border-top:2px solid var(--txt);margin:7px 0 0;position:relative}
+  .folrule::after{content:"";position:absolute;left:0;right:0;top:3px;border-top:1px solid var(--line)}
+  .lead .deck{font-size:18px;line-height:1.55;color:var(--txt);max-width:66ch;margin:16px 0 0;font-weight:400}
   .lead .deck b{font-weight:600}
   .leadgrid{display:grid;grid-template-columns:1.15fr .85fr;gap:38px;align-items:end;margin-top:22px}
   @media(max-width:860px){.leadgrid{grid-template-columns:1fr;gap:22px}}
@@ -456,7 +561,7 @@ TEMPLATE = r"""<!DOCTYPE html>
   .lghead{display:flex;align-items:baseline;justify-content:space-between;gap:16px;margin:0 0 2px}
   .lghead h2{font-size:24px;margin:0;letter-spacing:-.01em}
   table.lg{width:100%;border-collapse:collapse;margin-top:6px}
-  table.lg th{position:sticky;top:0;background:#e3d9c2;font-family:var(--mono);font-weight:600;font-size:12px;
+  table.lg th{position:sticky;top:0;background:var(--thead);font-family:var(--mono);font-weight:600;font-size:12px;
     text-transform:uppercase;letter-spacing:.05em;color:var(--txt);text-align:right;padding:11px 12px;
     border-bottom:2px solid var(--txt);border-top:1px solid var(--line);white-space:nowrap}
   table.lg th.l{text-align:left}
@@ -483,6 +588,16 @@ TEMPLATE = r"""<!DOCTYPE html>
   table.lg tbody tr:first-child td{padding-top:15px}
   .lgfoot{display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-top:12px}
   .lgmore{font-family:var(--mono);font-size:12px;color:var(--accent);cursor:pointer;background:none;border:0;padding:6px 0}
+  .svblock{margin-top:22px;max-width:520px}
+  .whyline{margin:12px 0 0;font-size:14px;line-height:1.5;color:var(--muted)}
+  .whyline b{color:var(--txt);font-weight:700}
+  .fctrls{display:flex;gap:12px;flex-wrap:wrap;align-items:center}
+  .fsel{display:inline-flex;align-items:center;gap:7px;font-family:var(--mono);font-size:10px;font-weight:600;
+    text-transform:uppercase;letter-spacing:.11em;color:var(--muted)}
+  .fsel select{font-family:var(--sans);font-size:13px;font-weight:600;text-transform:none;letter-spacing:0;
+    color:var(--txt);padding:8px 28px 8px 11px;cursor:pointer;
+    appearance:none;-webkit-appearance:none;
+    background:var(--chip) url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'><path d='M1 1l4 4 4-4' fill='none' stroke='%236f6555' stroke-width='1.5'/></svg>") no-repeat right 10px center}
   .filterbar{display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap;margin:8px 0 0;padding:3px 0}
   .filterbar.nb{margin:4px 0 4px;padding-top:0}
   .fgroup{display:flex;flex-wrap:wrap;gap:5px;align-items:center}
@@ -529,6 +644,7 @@ TEMPLATE = r"""<!DOCTYPE html>
   <div class="pill"><b id="pRows"></b> pings</div>
   <div class="pill"><b id="pDays"></b> days</div>
   <div class="pill fresh" id="pFresh" title="Most recent data in this build"></div>
+  <button id="themeBtn" class="themebtn" title="Switch light / dark" aria-label="Toggle light or dark theme"></button>
 </header>
 <div id="pageNav" class="pagenav" title="Next page"><span class="pnhint">Next</span><span class="pnlabel"></span><span class="pnarrow">→</span></div>
 
@@ -537,6 +653,7 @@ TEMPLATE = r"""<!DOCTYPE html>
 <div id="legend"></div>
 
 <aside id="panel">
+  <div class="sheetgrip" id="sheetGrip"></div>
   <div class="ptop">
     <div class="eye" id="pEye">NYC Bus Reliability</div>
     <h1 id="pTitle">Worst service</h1>
@@ -569,6 +686,7 @@ TEMPLATE = r"""<!DOCTYPE html>
     <th class="l">When it falls apart</th>
   </tr></thead><tbody id="rrows"></tbody></table>
   </div>
+  <div class="rmorewrap"><button id="rmore" class="rmorebtn"></button></div>
   <div class="rfoot"><b>Sample</b> = observed headways the figure rests on, greyed when thin. <span class="infq">▲ upper bound</span> marks infrequent routes (scheduled &gt; 12 min apart), where riders may time arrivals to the timetable, so excess wait is an upper bound — not a literal wait.</div>
 </div></section>
 
@@ -649,9 +767,35 @@ function renderTicker(){
 
 /* map */
 const map=L.map("map",{preferCanvas:true}).setView([40.705,-73.95],11);
-// light "paper" basemap: Esri light-gray canvas (no API key), warmed toward the site's cream via a CSS filter on the tile pane
-L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}",
-  {attribution:"Tiles &copy; Esri",maxZoom:16}).addTo(map);
+// basemap swaps with the theme: Esri light- or dark-gray canvas (no API key), tinted toward the paper via a CSS filter.
+const BASEMAP={
+  light:"https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}",
+  dark:"https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}"};
+let _baseLayer=null;
+function setBasemap(theme){
+  const next=L.tileLayer(BASEMAP[theme]||BASEMAP.light,{attribution:"Tiles &copy; Esri",maxZoom:16});
+  next.addTo(map); next.getContainer()&&next.bringToBack();
+  const old=_baseLayer; _baseLayer=next;
+  if(old)setTimeout(()=>map.removeLayer(old),260);   // cross-fade: drop the old tiles once the new ones paint
+}
+setBasemap(document.documentElement.getAttribute("data-theme")||"light");
+
+/* theme: ink colours for canvas markers (CSS vars don't resolve on canvas), + apply/toggle */
+function isDark(){return document.documentElement.getAttribute("data-theme")==="dark";}
+function mapInk(){return isDark()?"#0c0b08":"#2a2418";}            // stop-dot hairline
+function busCasing(){return isDark()?"#efe6d3":"#15120c";}         // live-bus outline (contrast vs basemap)
+const BUSTINT={mn:"#2fa39b",bx:"#d86f49",bk:"#5f88ea",qn:"#d4a53c",si:"#72b357"};
+function busColor(route){return BUSTINT[busClass(route)]||"#8aa0b8";}
+function updateThemeBtn(){const b=document.getElementById("themeBtn"); if(b)b.textContent=isDark()?"☀":"☾";}
+function applyTheme(t){
+  document.documentElement.setAttribute("data-theme",t);
+  try{localStorage.setItem("bi-theme",t);}catch(e){}
+  updateThemeBtn(); setBasemap(t);
+  if(typeof page!=="undefined"){
+    if(page==="map") drawStops(curStops||DATA.stops_geo, focusSet);
+    if(page==="live") drawLive();
+  }
+}
 map.createPane("linesPane"); map.getPane("linesPane").style.zIndex=350;  // under markers (overlayPane=400)
 const cv=L.canvas({padding:.5,tolerance:6});
 const lineCv=L.canvas({padding:.5,pane:"linesPane"});
@@ -662,37 +806,68 @@ function drawLines(){
   lineLayer.clearLayers();
   if(!linesOn)return;
   for(const rid in SHAPES){const e=SHAPES[rid];
-    e.lines.forEach(poly=>L.polyline(poly,{renderer:lineCv,color:e.c,weight:1.5,opacity:.55}).addTo(lineLayer));}
+    e.lines.forEach(poly=>L.polyline(poly,{renderer:lineCv,color:e.c,weight:1.2,opacity:.4}).addTo(lineLayer));}
 }
 // when a single route is focused, trace its line boldly over the dimmed city
 function highlightLine(rid){
   focusLineLayer.clearLayers();
   const e=rid&&SHAPES[rid]; if(!e)return;
   e.lines.forEach(poly=>{
-    L.polyline(poly,{renderer:lineCv,color:"#2a2418",weight:5,opacity:.28}).addTo(focusLineLayer);
+    L.polyline(poly,{renderer:lineCv,color:mapInk(),weight:5,opacity:.28}).addTo(focusLineLayer);
     L.polyline(poly,{renderer:lineCv,color:e.c||"#2850ad",weight:2.6,opacity:.95}).addTo(focusLineLayer);});
 }
 const stopById={}; DATA.stops_geo.forEach(s=>stopById[s.stop_id]=s);
 function stopRadius(hasE){const z=map.getZoom(); const s=z>=15?1.35:z>=13?1.0:z>=12?0.78:0.6;
   return (hasE?3.2:2.0)*s;}
+/* problem-first disclosure: zoomed out to the whole city, show only the trouble spots;
+   as you zoom into a neighbourhood every stop fills back in. severity = wait/EWT vs its full-scale. */
+function stopSev(s){const v=stopVal(s); if(v==null||!isFinite(v))return null;
+  const full=(mapMetric==="wait")?WAIT_FULL:EWT_FULL; return Math.max(0,Math.min(1,v/full));}
+/* cutoffs are RELATIVE (percentile of the live distribution), so the zoomed-out view is always sparse —
+   the whole city runs slow, so an absolute "orange+" cutoff would still carpet the map. */
+let _sevSorted=[];
+function pctVal(p){ if(!_sevSorted.length)return Infinity; return _sevSorted[Math.min(_sevSorted.length-1,Math.floor(p*_sevSorted.length))]; }
+function minSevForZoom(z){ if(z>=14)return -1; return pctVal(z>=13?0.45 : z>=12?0.72 : 0.90); } // city view = worst ~10%
+function stopShown(sev,z){ const m=minSevForZoom(z); if(m<0)return true; return sev!=null && sev>=m; }
 let curStops=null, focusSet=null, _focusing=false;
 function drawStops(list,focus){
   curStops=list; focusSet=focus||null;
   stopLayer.clearLayers();
-  list.forEach(s=>{const c=colStopE(s);const he=hasEwt(stopVal(s));const thin=s.n_headways<THIN_N;
-    const inF=!focusSet||focusSet.has(s.stop_id); const baseR=stopRadius(he);
-    const m=L.circleMarker([s.lat,s.lon],
-      {renderer:cv,radius:inF?baseR:Math.max(.5,baseR*.55),weight:inF?.6:0,color:"#2a2418",
-       opacity:inF?(he?.5:.28):0,fillColor:"#000",fillOpacity:inF?(he?(thin?.62:.92):.5):.14});
-    m._col=c; m._stopId=s.stop_id; m._he=he; m._inF=inF;
+  list.forEach(s=>{const he=hasEwt(stopVal(s));const thin=s.n_headways<THIN_N;
+    const inF=!focusSet||focusSet.has(s.stop_id);
+    const m=L.circleMarker([s.lat,s.lon],{renderer:cv,radius:1,weight:0,color:mapInk(),fillColor:"#000"});
+    m._col=colStopE(s); m._stopId=s.stop_id; m._he=he; m._inF=inF; m._thin=thin; m._sev=stopSev(s);
     m.on("click",()=>openStopDetail(s.stop_id));
     m.addTo(stopLayer);});
-  // canvas needs explicit colours (CSS vars don't resolve); out-of-focus dots ghost to warm grey
-  stopLayer.eachLayer(m=>m.setStyle({fillColor:m._inF?(m._col==="var(--nodata)"?"#30291c":m._col):"#9a8f78"}));
+  _sevSorted=list.map(stopSev).filter(v=>v!=null).sort((a,b)=>a-b);
+  restyleStops();
 }
-// progressive disclosure: dots grow as you zoom in, stay quiet when zoomed out
-map.on("zoomend",()=>{ if(page!=="map")return;
-  stopLayer.eachLayer(m=>{const r=stopRadius(m._he); m.setRadius(m._inF?r:Math.max(.5,r*.55));}); });
+// canvas needs explicit colours (CSS vars don't resolve on canvas); applies zoom gate + focus ghosting
+function restyleStops(){
+  const z=map.getZoom(), focusing=!!focusSet;
+  stopLayer.eachLayer(m=>{
+    const he=m._he, inF=m._inF, thin=m._thin;
+    if(focusing){                                   // a route is focused: show it fully, ghost the rest
+      const r=stopRadius(he);
+      const fill=inF?(m._col==="var(--nodata)"?(isDark()?"#574f41":"#30291c"):m._col):"#9a8f78";
+      m.setStyle({radius:inF?r:Math.max(.5,r*.55),weight:inF?.6:0,color:mapInk(),
+        opacity:inF?(he?.5:.28):0,fillColor:fill,fillOpacity:inF?(he?(thin?.62:.92):.5):.14});
+      return;
+    }
+    if(!stopShown(m._sev,z)){ m.setStyle({radius:0,weight:0,opacity:0,fillOpacity:0}); return; }
+    const boost=z<13?1.55:1;                         // sparse trouble spots read bigger when zoomed out
+    const r=stopRadius(he)*boost;
+    const fill=m._col==="var(--nodata)"?(isDark()?"#574f41":"#30291c"):m._col;
+    m.setStyle({radius:r,weight:.6,color:mapInk(),opacity:he?.5:.28,fillColor:fill,fillOpacity:he?(thin?.62:.92):.5});
+  });
+}
+function updateZoomHint(){const h=document.getElementById("zoomHint"); if(!h)return;
+  if(focusSet){h.textContent="";return;}
+  const z=map.getZoom();
+  h.textContent = z>=14 ? "Every stop shown — zoom out for just the worst"
+    : z>=12 ? "Showing the slower stops — keep zooming for all"
+    : "Showing the worst stops in view — zoom in for every stop";}
+map.on("zoomend",()=>{ if(page!=="map")return; restyleStops(); updateZoomHint(); });
 drawStops(DATA.stops_geo);
 drawLines(); map.addLayer(lineLayer); map.addLayer(focusLineLayer);
 
@@ -763,6 +938,7 @@ function setPage(p){
   const mapPages=(p==="map"||p==="live");
   show(document.getElementById("map"),mapPages,"block");
   show(panel,mapPages,"flex"); show(legend,mapPages,"block");
+  if(mapPages && !_sheetInit && window.innerWidth<=640){panel.classList.add("collapsed");_sheetInit=true;}
   show(document.getElementById("pageHome"),p==="home","block");
   show(document.getElementById("pageOverview"),p==="overview","block");
   show(document.getElementById("pageRoutes"),p==="routes","block");
@@ -805,6 +981,10 @@ const PAGES=["home","yourbus","map","routes","predict","live","methods"];
 const PAGELABEL={home:"Home",yourbus:"Your Bus",map:"Map",routes:"Routes",predict:"Prediction",live:"Live",methods:"Methods"};
 const FPID={home:"pageHome",yourbus:"pageYourbus",routes:"pageRoutes",predict:"pagePredict",methods:"pageMethods",overview:"pageOverview"};
 document.querySelectorAll("nav button").forEach(b=>b.addEventListener("click",()=>setPage(b.dataset.page)));
+/* mobile bottom-sheet: tap the grip to expand/collapse the panel over the map */
+let _sheetInit=false;
+(function(){const g=document.getElementById("sheetGrip");
+  if(g)g.addEventListener("click",()=>panel.classList.toggle("collapsed"));})();
 
 /* ---- Map page ---- */
 function mapChrome(){
@@ -818,8 +998,10 @@ function mapChrome(){
        <div style="margin-top:6px;opacity:.7"><span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:#30291c;margin-right:6px"></span>no published schedule</div>`)
     + `<div class="metricTog" style="margin-top:9px">
          <button data-m="wait" class="${wait?'on':''}">Typical wait</button><button data-m="reliability" class="${wait?'':'on'}">Reliability</button></div>
-       <label style="display:flex;align-items:center;gap:6px;margin-top:8px;cursor:pointer;color:var(--txt)"><input type="checkbox" id="lineTog" ${linesOn?"checked":""}> route-line network</label>`;
+       <label style="display:flex;align-items:center;gap:6px;margin-top:8px;cursor:pointer;color:var(--txt)"><input type="checkbox" id="lineTog" ${linesOn?"checked":""}> route-line network</label>
+       <div id="zoomHint" style="margin-top:7px;font-size:11px;color:var(--muted);line-height:1.35"></div>`;
   const lt=document.getElementById("lineTog"); if(lt)lt.addEventListener("change",e=>{linesOn=e.target.checked;drawLines();});
+  updateZoomHint();
   legend.querySelectorAll(".metricTog button").forEach(b=>b.addEventListener("click",()=>{
     mapMetric=b.dataset.m; drawStops(curStops||DATA.stops_geo, focusSet); mapChrome(); renderWorst();}));
   pEye.innerHTML="NYC Bus Reliability "+vbadge;
@@ -906,14 +1088,16 @@ function drawLive(){
   show.forEach(b=>{ if(b.lat==null||b.lon==null)return; seen[b.id]=1;
     let rec=busMarkers[b.id];
     if(!rec){
-      const m=L.circleMarker([b.lat,b.lon],{renderer:cv,radius:liveRouteFilter?5.5:3.1,weight:0,fillOpacity:.95,fillColor:"#ffffff"});
+      const m=L.circleMarker([b.lat,b.lon],{renderer:cv,radius:liveRouteFilter?6:4.4,
+        weight:1.4,color:busCasing(),fillOpacity:1,fillColor:busColor(b.route)});
       m.addTo(liveLayer);
       m.bindTooltip(`${b.route||"bus"} ${busNo(b.id)}`,{direction:"top",offset:[0,-2],opacity:.95});
       rec=busMarkers[b.id]={m};
     }
     const cur=rec.m.getLatLng();
     rec.from=[cur.lat,cur.lng]; rec.to=[b.lat,b.lon]; rec.t0=performance.now();
-    rec.m.setRadius(liveRouteFilter?5.5:3.1);
+    rec.m.setRadius(liveRouteFilter?6:4.4);
+    rec.m.setStyle({color:busCasing(),fillColor:busColor(b.route),weight:1.4});
     rec.m.off("click"); rec.m.on("click",()=>busDetail(b));
   });
   for(const id in busMarkers){ if(!seen[id]){ liveLayer.removeLayer(busMarkers[id].m); delete busMarkers[id]; } }
@@ -1029,7 +1213,8 @@ function pageLive(){
 }
 
 /* ---- Routes page ---- */
-let routeQ="",routePeriod="all";
+let routeQ="",routePeriod="all",_routesExpanded=false;
+const ROUTES_LIMIT=25;
 const rsel=document.getElementById("rperiod");
 rsel.innerHTML=["all",...DATA.periods].map(p=>`<option value="${p}">${p==="all"?"All day":p}</option>`).join("");
 rsel.addEventListener("change",e=>{routePeriod=e.target.value;renderRoutes();});
@@ -1064,8 +1249,20 @@ function renderRoutes(){
   // scheduled routes first (by EWT desc), then unscheduled (by awfulness)
   rows.sort((a,b)=>{const ae=hasEwt(a.m.e),be=hasEwt(b.m.e);
     if(ae&&be)return b.m.e-a.m.e; if(ae!==be)return ae?-1:1; return b.r.awfulness-a.r.awfulness;});
+  // collapse the long table by default: show the top ROUTES_LIMIT, expand on demand.
+  // when the user is searching, show every match (no limit).
+  const searching = routeQ && routeQ.length>0;
+  const showAll = _routesExpanded || searching;
+  const shown = showAll ? rows : rows.slice(0, ROUTES_LIMIT);
   document.getElementById("rcount").textContent=`${rows.length} routes · ${routePeriod==="all"?"all day":routePeriod} · ranked by excess wait`;
-  document.getElementById("rrows").innerHTML=rows.map((x,i)=>{const r=x.r,m=x.m;
+  const mb=document.getElementById("rmore");
+  if(rows.length>ROUTES_LIMIT && !searching){
+    mb.style.display="";
+    mb.textContent = showAll ? "Show fewer ▲" : `Show all ${rows.length} routes ▼`;
+    mb.onclick=()=>{ _routesExpanded=!_routesExpanded; renderRoutes();
+      if(!_routesExpanded){const sec=document.getElementById("pageRoutes"); if(sec)sec.scrollTo({top:0,behavior:"smooth"});} };
+  } else { mb.style.display="none"; }
+  document.getElementById("rrows").innerHTML=shown.map((x,i)=>{const r=x.r,m=x.m;
     return`<tr data-route="${r.route_id}">
       <td class="l muted rnum">${i+1}</td>
       <td class="l"><span class="route">${r.route_id}</span>${r.long_name?`<br><span class="rlong">${r.long_name}</span>`:""}</td>
@@ -1196,7 +1393,7 @@ function renderMethods(){
     </div>
     <p>Where the MTA says riders wait longer, Bus Index independently says so too — a strong positive correlation built from a
        completely separate data pipeline. That's the evidence that the ${fmt(T.rows)}-ping measurement is real, not just plausible.</p>
-    <p class="eg" style="border-color:#214a37;background:#11201a"><b>Is this just rediscovering the timetable?</b> A fair challenge:
+    <p class="eg egok"><b>Is this just rediscovering the timetable?</b> A fair challenge:
        typical wait is partly set by how often a route is scheduled, and schedule data is free. So I re-ran the comparison
        <b>controlling for each route's scheduled frequency</b> (a partial correlation). The agreement with the MTA barely moves —
        <b>+0.50</b> (Pearson) / <b>+0.54</b> (Spearman). In other words, the GPS pings carry real information about service
@@ -1356,24 +1553,26 @@ function renderHome(){
     :`<tr><td colspan="8" class="l muted" style="padding:16px">No routes match "${_homeQ}"${_homeBoro!=="all"?" in "+BOROS.find(b=>b.k===_homeBoro).n:""}.</td></tr>`;
   const distStrip=["A","B","C","D","F"].map(g=>`<span class="grade g-${g}" style="font-size:14px">${g}</span><span class="mono" style="font-size:12px;color:var(--muted)"> ${dist[g]}</span>`).join('<span style="color:var(--line);margin:0 9px">/</span>');
   const boroName=_homeBoro==="all"?"Citywide":BOROS.find(b=>b.k===_homeBoro).n;
-  const sortTabs=SORTS.map(s=>`<button class="fbtn ${_homeSort===s.k?'on':''}" data-sort="${s.k}">${s.n}</button>`).join("");
-  const boroTabs=BOROS.map(b=>`<button class="fbtn ${_homeBoro===b.k?'on':''}" data-boro="${b.k}">${b.n}</button>`).join("");
+  const sortOpts=SORTS.map(s=>`<option value="${s.k}" ${_homeSort===s.k?'selected':''}>${s.n}</option>`).join("");
+  const boroOpts=BOROS.map(b=>`<option value="${b.k}" ${_homeBoro===b.k?'selected':''}>${b.n}</option>`).join("");
   const filterbar=`<div class="filterbar">
-      <div class="fgroup"><span class="flabel">Sort</span>${sortTabs}</div>
-      <input id="homeSearch" class="fsearch" placeholder="filter routes…" value="${_homeQ.replace(/"/g,'&quot;')}" autocomplete="off"></div>
-    <div class="filterbar nb"><div class="fgroup"><span class="flabel">Borough</span>${boroTabs}</div></div>`;
+      <div class="fctrls">
+        <label class="fsel">Sort<select id="homeSortSel">${sortOpts}</select></label>
+        <label class="fsel">Borough<select id="homeBoroSel">${boroOpts}</select></label>
+      </div>
+      <input id="homeSearch" class="fsearch" placeholder="filter routes…" value="${_homeQ.replace(/"/g,'&quot;')}" autocomplete="off"></div>`;
   body.innerHTML=`
     <div class="lead">
       <div class="leadwrap">
        <div class="leadmain">
-        <div class="kicker">Bus Index · an independent reliability record · ${S.days} days of NYC buses</div>
+        <div class="folio">
+          <span class="kicker">An independent reliability record</span>
+          <span class="kicker r">New York City · ${S.days} days on record</span>
+        </div>
+        <hr class="folrule">
         <h1 class="hed">The timetable implies a ${Math.round(swtMed)}-minute wait.<br>You wait ${Math.round(awtMed)}.</h1>
-        <div class="leadgrid">
-        <p class="deck">I recorded every city bus for <b>${S.days} days</b>: <b>${fmt(T.rows)}</b> GPS pings across
-          <b>${T.routes_scored}</b> routes. The schedule is tidy. The street is not. Buses arrive in clumps, so the gap you
-          actually hit runs wider than the timetable average, and the wait you feel comes to roughly <b>double</b> what you
-          were promised. This is where it is worst.</p>
-        <div>
+        <p class="purpose"><b>Bus Index is a free, independent tool for seeing how long NYC buses really make you wait.</b> Look up <em>your</em> route, find the worst stops near you, and judge every line against the schedule it's meant to keep — all from ${fmt(T.rows)} real GPS readings, not the printed timetable.</p>
+        <div class="svblock">
           <div class="kicker" style="margin-bottom:9px">Typical wait · citywide median</div>
           <div class="svchart">
             <div class="svrow"><div class="svlbl">Timetable</div>
@@ -1381,9 +1580,9 @@ function renderHome(){
             <div class="svrow"><div class="svlbl">Reality</div>
               <div class="svbar"><div class="svfill actual" style="width:${Math.max(16,100*awtMed/mx)}%">${awtMed.toFixed(1)} min</div></div></div>
           </div>
+          <p class="whyline">Buses arrive in clumps, so the gap you actually hit runs about <b>double</b> the timetable. That gap is the story.</p>
           <div class="source">Source: MTA Bus Time, ${S.days} days to Dec 2026. Wait = (headway÷2)(1+CV²).</div>
         </div>
-       </div>
        </div>
        <figure class="leadphoto">
         <img src="${BUS_PHOTO}" alt="An MTA express bus in Midtown Manhattan at dusk">
@@ -1413,16 +1612,18 @@ function renderHome(){
       <div class="bestgrid">${bestCards}</div>
     </div>
     <hr class="rule">
-    <p class="deck" style="max-width:66ch;font-size:16px">This isn't a guess. The metric is checked against the MTA's own
+    <div class="league"><p class="deck" style="max-width:66ch;font-size:16px;margin:0">This isn't a guess. The metric is checked against the MTA's own
       published wait figures and holds up (see <a class="lk" data-go="methods" style="color:var(--accent);cursor:pointer">Methods</a>).
       Look up <a class="lk" data-go="yourbus" style="color:var(--accent);cursor:pointer">your own bus</a>, or see where it breaks on the
-      <a class="lk" data-go="map" style="color:var(--accent);cursor:pointer">map</a>.</p>
+      <a class="lk" data-go="map" style="color:var(--accent);cursor:pointer">map</a>.</p></div>
     <div style="height:30px"></div>`;
   body.querySelectorAll("table.lg tbody tr[data-route]").forEach(tr=>tr.addEventListener("click",()=>focusRoute(tr.dataset.route)));
   body.querySelectorAll(".bestcard").forEach(c=>c.addEventListener("click",()=>focusRoute(c.dataset.route)));
   body.querySelectorAll(".lk").forEach(a=>a.addEventListener("click",()=>setPage(a.dataset.go)));
-  body.querySelectorAll(".fbtn[data-boro]").forEach(b=>b.addEventListener("click",()=>{_homeBoro=b.dataset.boro;_homeN=14;_homeFocus=false;renderHome();}));
-  body.querySelectorAll(".fbtn[data-sort]").forEach(b=>b.addEventListener("click",()=>{_homeSort=b.dataset.sort;_homeN=14;_homeFocus=false;renderHome();}));
+  const ss=document.getElementById("homeSortSel");
+  if(ss)ss.addEventListener("change",()=>{_homeSort=ss.value;_homeN=14;_homeFocus=false;renderHome();});
+  const bs=document.getElementById("homeBoroSel");
+  if(bs)bs.addEventListener("change",()=>{_homeBoro=bs.value;_homeN=14;_homeFocus=false;renderHome();});
   const si=document.getElementById("homeSearch");
   if(si){ si.addEventListener("input",()=>{_homeQ=si.value;_homeFocus=true;renderHome();});
     if(_homeFocus){si.focus();si.setSelectionRange(si.value.length,si.value.length);} }
@@ -1700,7 +1901,7 @@ function weatherBlock(){
       <div class="stat"><div class="big">${sgn(d.controlled_pearson)}</div><div class="lbl">wait-vs-rain correlation<br>controlled (raw ${sgn(d.raw_pearson)})</div></div>
       <div class="stat"><div class="big">${sgn(W.cold_day_controlled_pearson_wait_vs_tmin)}</div><div class="lbl">wait vs temperature<br>(− = colder, longer)</div></div>
     </div>
-    <p class="${real?'eg':'warn'}" ${real?'style="border-color:#214a37;background:#11201a"':''}>
+    <p class="${real?'eg egok':'warn'}">
       <b>${real?"A real, if modest, weather effect.":"An honest null — and that's the finding."}</b> ${W.verdict}</p>`;
 }
 
@@ -1759,18 +1960,134 @@ function pdpSection(P){
       (${PD.baseline.toFixed(1)} min); points and bars use the same wait colour scale as the map.</p>
     <div class="pdgrid">${cards}</div>`;
 }
+function fcChart(F){
+  const act=F.recent_actual.slice(-14), fc=F.citywide_forecast;
+  const pts=[...act.map(a=>({x:a.date,dow:a.dow,v:a.wait,kind:"a",rain:a.precip_mm})),
+             ...fc.map(f=>({x:f.date,dow:f.dow,v:f.point,lo:f.lo,hi:f.hi,kind:"f",rain:f.precip_mm,known:f.weather_known}))];
+  const W=720,H=230,ml=34,mr=14,mt=16,mb=34, iw=W-ml-mr, ih=H-mt-mb;
+  const vs=pts.map(p=>p.v).concat(fc.map(f=>f.lo),fc.map(f=>f.hi));
+  let lo=Math.min(...vs), hi=Math.max(...vs); const pad=(hi-lo)*.18||1; lo-=pad; hi+=pad;
+  const X=i=>ml+iw*(i/(pts.length-1)), Y=v=>mt+ih*(1-(v-lo)/(hi-lo));
+  const bi=act.length;                               // boundary index (first forecast point)
+  // band polygon for forecast
+  const bandTop=fc.map((f,i)=>`${X(bi+i).toFixed(1)},${Y(f.hi).toFixed(1)}`).join(" ");
+  const bandBot=fc.map((f,i)=>`${X(bi+i).toFixed(1)},${Y(f.lo).toFixed(1)}`).reverse().join(" ");
+  const actLine=act.map((a,i)=>`${i?'L':'M'}${X(i).toFixed(1)} ${Y(a.wait).toFixed(1)}`).join(" ");
+  const fcLine=fc.map((f,i)=>`${i?'L':'M'}${X(bi+i).toFixed(1)} ${Y(f.point).toFixed(1)}`).join(" ");
+  const connect=`M${X(bi-1).toFixed(1)} ${Y(act[act.length-1].wait).toFixed(1)}L${X(bi).toFixed(1)} ${Y(fc[0].point).toFixed(1)}`;
+  const gl=[];for(let g=Math.ceil(lo);g<=hi;g+=2){gl.push(`<line x1="${ml}" y1="${Y(g).toFixed(1)}" x2="${W-mr}" y2="${Y(g).toFixed(1)}" class="fcg"/><text x="${ml-6}" y="${(Y(g)+3).toFixed(1)}" text-anchor="end" class="fcax">${g}</text>`);}
+  const dots=pts.map((p,i)=>p.kind==="f"
+      ? `<circle cx="${X(i).toFixed(1)}" cy="${Y(p.v).toFixed(1)}" r="4.2" fill="${colWaitAbs(p.v)}" stroke="#2a2418" stroke-width=".7"/>`
+      : `<circle cx="${X(i).toFixed(1)}" cy="${Y(p.v).toFixed(1)}" r="2.4" fill="#6f6555"/>`).join("");
+  // x labels: every actual-other + every forecast day
+  const lab=pts.map((p,i)=>{ const show=(p.kind==="f")||(i%3===0); if(!show)return"";
+     return `<text x="${X(i).toFixed(1)}" y="${H-12}" text-anchor="middle" class="fcax ${p.kind==='f'?'fcf':''}">${p.dow}</text>`;}).join("");
+  const rainBars=pts.map((p,i)=>{ if(!p.rain)return""; const bh=Math.min(16,p.rain*0.6);
+     return `<rect x="${(X(i)-2.5).toFixed(1)}" y="${(H-mb+2).toFixed(1)}" width="5" height="${bh.toFixed(1)}" fill="#2850ad" opacity=".28"/>`;}).join("");
+  return `<svg viewBox="0 0 ${W} ${H}" class="fcsvg" preserveAspectRatio="xMidYMid meet">
+    ${gl.join("")}
+    <polygon points="${bandTop} ${bandBot}" fill="#2850ad" opacity=".10"/>
+    <line x1="${X(bi-0.5).toFixed(1)}" y1="${mt}" x2="${X(bi-0.5).toFixed(1)}" y2="${H-mb}" class="fcnow"/>
+    <text x="${X(bi-0.5).toFixed(1)}" y="${mt-4}" text-anchor="middle" class="fcax">today →</text>
+    <path d="${actLine}" class="fcla"/><path d="${connect}" class="fclf"/><path d="${fcLine}" class="fclf"/>
+    ${rainBars}${dots}${lab}
+  </svg>`;
+}
+function fcSparkline(o){
+  const v=o.outlook, W=120,H=30, lo=Math.min(...v)*0.95, hi=Math.max(...v)*1.05;
+  const X=i=>2+(W-4)*(i/(v.length-1)), Y=x=>2+(H-4)*(1-(x-lo)/((hi-lo)||1));
+  const p=v.map((x,i)=>`${i?'L':'M'}${X(i).toFixed(1)} ${Y(x).toFixed(1)}`).join(" ");
+  const d=v.map((x,i)=>`<circle cx="${X(i).toFixed(1)}" cy="${Y(x).toFixed(1)}" r="2.3" fill="${colWaitAbs(x)}"/>`).join("");
+  return `<svg viewBox="0 0 ${W} ${H}" class="fcspark">${`<path d="${p}" class="fcla"/>`}${d}</svg>`;
+}
+function forecastSection(){
+  const F=DATA.forecast;
+  if(!F) return "";
+  const fc=F.citywide_forecast, bt=F.backtest||{};
+  const peak=[...fc].sort((a,b)=>b.point-a.point)[0], easy=[...fc].sort((a,b)=>a.point-b.point)[0];
+  const gen=new Date(F.generated_at).toLocaleDateString(undefined,{month:"short",day:"numeric"});
+  const fct=F.factors_pct||{}, order=["day-of-week","seasonality","recent trend","weather"];
+  const fmax=Math.max(...Object.values(fct),1);
+  const flabel={"day-of-week":"Day of week","seasonality":"Season / trend","recent trend":"Recent trend (last wk/mo)","weather":"Weather (rain, temp, wind)"};
+  const bars=order.map(k=>`<div class="fcfrow"><div class="fcfk">${flabel[k]}</div>
+     <div class="fcfb"><div class="fcff" style="width:${(100*(fct[k]||0)/fmax).toFixed(0)}%;${k==='weather'?'background:var(--muted)':''}"></div></div>
+     <div class="fcfv">${(fct[k]||0).toFixed(0)}%</div></div>`).join("");
+  const boroName={MN:"Manhattan",BK:"Brooklyn",BX:"Bronx",QN:"Queens",SI:"Staten Island"};
+  const bf=F.borough_forecast||{};
+  const boroRows=Object.keys(bf).map(b=>{const days=bf[b];
+     return `<tr><td class="l"><b>${boroName[b]||b}</b></td>${days.map(d=>`<td style="color:${colWaitAbs(d.point)};font-weight:700">${d.point.toFixed(0)}</td>`).join("")}</tr>`;}).join("");
+  const boroHead=(bf[Object.keys(bf)[0]]||[]).map(d=>`<th>${d.dow}</th>`).join("");
+  const wk=fc.reduce((s,f)=>s+f.point,0)/fc.length;
+  const norm=F.recent_actual&&F.recent_actual.length?F.recent_actual.reduce((s,a)=>s+a.wait,0)/F.recent_actual.length:wk;
+  const diff=wk-norm;
+  const verdict=Math.abs(diff)<0.4?"About a normal week":diff>0?"A bit slower than usual":"A bit better than usual";
+  const vcls=Math.abs(diff)<0.4?"ok":diff>0?"bad":"good";
+  return `<div class="ov-hero"><div class="eyebrow">the week ahead · rebuilt daily${F.weather_forecast_live?' · live weather':''}</div>
+      <h1>Your bus, forecast seven days out</h1>
+      <p class="lede">The typical citywide wait for the next 7 days, rebuilt every day from the newest data and the live weather. Here's the week at a glance.</p></div>
+    <div class="fcbig">
+      <div class="fcbn">${wk.toFixed(0)}<span>min</span></div>
+      <div class="fcbt"><div class="fcbverdict v-${vcls}">${verdict}</div>
+        <div class="fcbsub">the wait most riders can expect this week · worst <b>${peak.dow}</b> ~${peak.point.toFixed(0)} min · easiest <b>${easy.dow}</b> ~${easy.point.toFixed(0)} min</div></div>
+    </div>
+    <div class="fccard">${fcChart(F)}
+      <div class="fckey"><span><i class="kd ka"></i> recorded</span><span><i class="kd kf"></i> forecast</span>
+        <span><i class="kb"></i> ±${(bt.resid_sd||1).toFixed(1)} min range</span><span><i class="kr"></i> rain (mm)</span></div></div>
+    <div class="fclook">
+      <div class="fcll">Look up your route's week</div>
+      <input id="fcSearch" class="search" placeholder="M15, Bx12, Q58…" list="routeList" autocomplete="off">
+      <div id="fcRouteOut" class="fcrout"></div>
+    </div>
+    <details class="fcmore">
+      <summary>How it's built — and how accurate it is</summary>
+      <div class="leadgrid" style="margin-top:14px">
+        <div><h3 style="margin:0 0 8px">What the forecast actually leans on</h3>
+          <div class="fcfac">${bars}</div>
+          <p class="source" style="margin:10px 0 0">Share of measurable accuracy (leave-one-out backtest). Weather is shown as the
+            minor factor it is — a route-type, borough and rush-hour investigation couldn't find a defensible weather effect once
+            recording-coverage drift is controlled. Honest beats flashy.</p></div>
+        <div><h3 style="margin:0 0 8px">Is it any good? (the honest test)</h3>
+          <p class="eg egok" style="margin:0">Backtested one day at a time on
+            <b>${bt.n}</b> held-out days, the forecast lands within <b>${(bt.model_mae||0).toFixed(1)} min</b> of the real citywide
+            wait — <b>${bt.beats_samedow_pct>=0?bt.beats_samedow_pct.toFixed(0)+'% better':'no better'}</b> than guessing same-day-last-week,
+            and ${bt.beats_persistence_pct>=0?bt.beats_persistence_pct.toFixed(0)+'% better':'about even with'} a last-week average.
+            A real, modest edge — not fortune-telling.</p></div>
+      </div>
+      ${boroRows?`<h3 style="margin:18px 0 8px">By borough — next ${fc.length} days (typical wait, min)</h3>
+        <div class="rwrap"><table class="fcboro"><thead><tr><th class="l">Borough</th>${boroHead}</tr></thead><tbody>${boroRows}</tbody></table></div>`:""}
+      <p class="source" style="margin:12px 0 0">Forecast generated ${gen}, data through ${F.latest_data_date}.</p>
+    </details>
+    <hr class="rule" style="margin:26px 0">`;
+}
+function wireForecast(){
+  const F=DATA.forecast; if(!F) return;
+  const si=document.getElementById("fcSearch"), out=document.getElementById("fcRouteOut");
+  if(!si) return;
+  const show=q=>{ const rid=Object.keys(F.route_outlooks).find(r=>r.toLowerCase()===q.toLowerCase())
+       || Object.keys(F.route_outlooks).find(r=>r.toLowerCase().startsWith(q.toLowerCase()));
+    if(!q){out.innerHTML="";return;}
+    if(!rid){out.innerHTML=`<div class="muted" style="font-size:12.5px">No recent-trend outlook for “${q}” — try the route id, e.g. M15.</div>`;return;}
+    const o=F.route_outlooks[rid], days=F.citywide_forecast.map(d=>d.dow);
+    const arrow=o.trend==="up"?'<span style="color:var(--bad)">▲ getting worse</span>':o.trend==="down"?'<span style="color:var(--good)">▼ improving</span>':'<span class="muted">▬ steady</span>';
+    out.innerHTML=`<div class="fcr"><div class="fcrhead">${bullet(rid)} <span class="muted">recent-trend outlook · ${arrow}</span></div>
+      ${fcSparkline(o)}
+      <div class="fcrdays">${o.outlook.map((v,i)=>`<div><div class="fcrd">${days[i]}</div><div class="fcrv" style="color:${colWaitAbs(v)}">${v.toFixed(0)}</div></div>`).join("")}</div>
+      <div class="source" style="margin:6px 0 0">Per-route outlook is its recent level shaped by its day-of-week pattern (no weather — it isn't reliable per route). Citywide is the modelled one above.</div></div>`;
+  };
+  si.addEventListener("input",()=>show(si.value.trim()));
+}
 function renderPredict(){
   const body=document.getElementById("predictBody");
   const P=DATA.predictor;
-  if(!P){ body.innerHTML=`<h1>Prediction</h1><p class="lede">The wait-prediction model is trained offline; its scorecard
-     wasn't bundled into this build. Run <code>python model/predict_wait.py</code> and rebuild to see it here.</p>`; return; }
+  if(!P){ body.innerHTML=forecastSection()+`<h1>The structural model</h1><p class="lede">The wait-prediction model is trained offline; its scorecard
+     wasn't bundled into this build. Run <code>python model/predict_wait.py</code> and rebuild to see it here.</p>`; wireForecast(); return; }
   const mae=P.mae_min||{}, fi=P.feature_importance||{};
   const impPct=P.improvement_vs_mean_pct;
   const fiMax=Math.max(...Object.values(fi),0.001);
   const nice={sched_hw:"scheduled frequency",hour:"hour of day",n_stops:"route length (stops)",norm_seq:"how far along the route",route_type:"route type (local/SBS/express)",borough:"borough",dow:"day of week"};
-  body.innerHTML=`
+  body.innerHTML=forecastSection()+`
     <div class="ov-hero"><div class="eyebrow">layer 3 · a model, kept honest</div>
-      <h1>Can we predict your wait — from structure alone?</h1>
+      <h1>And can we predict your wait — from structure alone?</h1>
       <p class="lede">Not from a crystal ball, and not by peeking at the answer. The model sees only things you could know
          <em>without</em> watching a stop — the schedule, the route's shape, the hour, the day — and tries to predict the wait
          riders actually get. The test: predict routes it has <b>never seen</b>, and beat two dumb baselines. If it can't, this
@@ -1784,7 +2101,7 @@ function renderPredict(){
         <div class="lbl">error vs that baseline<br>(lower is better)</div></div>
       <div class="stat"><div class="big">${P.n_routes}</div><div class="lbl">routes · ${kfmt(P.n_cells)} cells<br>cross-validated</div></div>
     </div>
-    <p class="${P.beats_both_baselines?'eg':'warn'}" ${P.beats_both_baselines?'style="border-color:#214a37;background:#11201a"':''}>
+    <p class="${P.beats_both_baselines?'eg egok':'warn'}">
       <b>${P.beats_both_baselines?"The honest verdict: real, but modest.":"The honest verdict: it does NOT beat the baseline."}</b>
       ${P.beats_both_baselines
         ? `On routes it never trained on, the model's typical error is <b>${mae.model.toFixed(2)} min</b> — about <b>${impPct.toFixed(0)}% lower</b>
@@ -1808,6 +2125,7 @@ function renderPredict(){
        those predictions against what actually happens — exactly how a serious delay model proves itself. The pieces are saved
        (<code>model/out/predictor.joblib</code>) so that test can run.</p>
     ${weatherBlock()}`;
+  wireForecast();
   const pm=document.getElementById("pMethods"); if(pm)pm.addEventListener("click",()=>setPage("methods"));
 }
 
@@ -1828,6 +2146,14 @@ function routeFromHash(){
 }
 if(!routeFromHash()) setPage("home");
 window.addEventListener("hashchange",()=>{ routeFromHash(); });
+
+/* theme toggle: manual click wins and is remembered; otherwise follow the OS */
+updateThemeBtn();
+const _themeBtn=document.getElementById("themeBtn");
+if(_themeBtn)_themeBtn.addEventListener("click",()=>applyTheme(isDark()?"light":"dark"));
+if(window.matchMedia){try{matchMedia("(prefers-color-scheme:dark)").addEventListener("change",e=>{
+  try{if(localStorage.getItem("bi-theme"))return;}catch(_){}
+  applyTheme(e.matches?"dark":"light");});}catch(_){}}
 </script>
 </body>
 </html>
@@ -1867,6 +2193,12 @@ def main() -> None:
     wx_path = ROOT / "model" / "out" / "weather_report.json"
     if wx_path.exists():
         data["weather"] = json.loads(wx_path.read_text())
+    wxd_path = ROOT / "model" / "out" / "weather_deep.json"
+    if wxd_path.exists():
+        data["weather_deep"] = json.loads(wxd_path.read_text())
+    fc_path = ROOT / "model" / "out" / "forecast.json"
+    if fc_path.exists():
+        data["forecast"] = json.loads(fc_path.read_text())
     shapes_path = ROOT / "metric" / "out" / "route_shapes.json"
     shapes = json.loads(shapes_path.read_text()) if shapes_path.exists() else {}
     import base64 as _b64

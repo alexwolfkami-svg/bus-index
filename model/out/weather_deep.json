@@ -1,0 +1,106 @@
+{
+  "question": "Where does weather actually move NYC bus waits?",
+  "window": "2026-08-12..2026-12-13 (weekdays)",
+  "weather_source": "Open-Meteo historical archive",
+  "panel_routes": 1,
+  "weekdays": 102,
+  "controls": "linear time trend, log(daily coverage), day-of-week",
+  "method": "residualize daily median wait AND the weather variable on controls, then correlate",
+  "tests": {
+    "precip_citywide": {
+      "label": "Rain vs wait, citywide",
+      "n_days": 94,
+      "raw_pearson": -0.056,
+      "controlled_pearson": -0.075,
+      "controlled_spearman": -0.247,
+      "hi_days": 14,
+      "lo_days": 80,
+      "raw_delta_min": -0.54,
+      "controlled_delta_min": -0.19
+    },
+    "heavy_rain_citywide": {
+      "label": "Heavy rain (>=15mm) vs wait",
+      "n_days": 94,
+      "raw_pearson": -0.056,
+      "controlled_pearson": -0.075,
+      "controlled_spearman": -0.247,
+      "hi_days": 4,
+      "lo_days": 90,
+      "raw_delta_min": 0.24,
+      "controlled_delta_min": 0.52
+    },
+    "wind_citywide": {
+      "label": "Wind vs wait",
+      "n_days": 94,
+      "raw_pearson": -0.076,
+      "controlled_pearson": -0.146,
+      "controlled_spearman": 0.003,
+      "hi_days": 19,
+      "lo_days": 75,
+      "raw_delta_min": -0.56,
+      "controlled_delta_min": -0.84
+    },
+    "cold_citywide": {
+      "label": "Cold (tmin) vs wait",
+      "n_days": 94,
+      "raw_pearson": 0.219,
+      "controlled_pearson": -0.045,
+      "controlled_spearman": -0.096
+    },
+    "snow_citywide": {
+      "label": "Snow vs wait (watch n)",
+      "n_days": 94,
+      "raw_pearson": NaN,
+      "controlled_pearson": NaN,
+      "controlled_spearman": -0.045
+    },
+    "precip_tod_pm": {
+      "label": "Rain vs wait \u2014 PM rush",
+      "n_days": 82,
+      "raw_pearson": -0.001,
+      "controlled_pearson": 0.001,
+      "controlled_spearman": -0.119,
+      "hi_days": 12,
+      "lo_days": 70,
+      "raw_delta_min": -0.49,
+      "controlled_delta_min": -0.27
+    },
+    "precip_tod_mid": {
+      "label": "Rain vs wait \u2014 midday",
+      "n_days": 67,
+      "raw_pearson": -0.139,
+      "controlled_pearson": -0.026,
+      "controlled_spearman": -0.134,
+      "hi_days": 12,
+      "lo_days": 55,
+      "raw_delta_min": -1.4,
+      "controlled_delta_min": -0.45
+    },
+    "precip_tod_am": {
+      "label": "Rain vs wait \u2014 AM rush",
+      "n_days": 62,
+      "raw_pearson": -0.032,
+      "controlled_pearson": -0.168,
+      "controlled_spearman": -0.307,
+      "hi_days": 11,
+      "lo_days": 51,
+      "raw_delta_min": -0.21,
+      "controlled_delta_min": -0.62
+    }
+  },
+  "wet_days_ge5mm": 14,
+  "snow_days": 0,
+  "strongest_effect": {
+    "test": "precip_tod_am",
+    "label": "Rain vs wait \u2014 AM rush",
+    "n_days": 62,
+    "raw_pearson": -0.032,
+    "controlled_pearson": -0.168,
+    "controlled_spearman": -0.307,
+    "hi_days": 11,
+    "lo_days": 51,
+    "raw_delta_min": -0.21,
+    "controlled_delta_min": -0.62
+  },
+  "verdict": "Strongest controlled signal: Rain vs wait \u2014 AM rush (r=-0.17, -0.62 min hi-vs-lo). Even looking this hard, weather stays a weak factor once coverage drift is controlled. The forecast should lean on day-of-week and recent trend, with weather shown as the minor input it is."
+}

@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  macOS launchd LaunchAgent: refresh Bus Index once a day.
+
+  Runs ./refresh.sh (fast path: incremental daily panel -> forecast -> rebuild),
+  so each new day the recorder captures turns into an updated site + a fresh
+  7-day forecast (with the latest live weather). This is what makes the site
+  "update over time" on this machine.
+
+  Install:
+    cp deploy/com.busawful.refresh.plist ~/Library/LaunchAgents/
+    launchctl load -w ~/Library/LaunchAgents/com.busawful.refresh.plist
+
+  It runs daily at 05:40 (after the night's data is in). To run a FULL rescan
+  (league table, validation, predictor) weekly instead, schedule a second job
+  that calls `./refresh.sh --full`, or run that by hand now and then.
+
+  Check / logs:
+    launchctl list | grep busawful
+    tail -f ~/Projects/busawful/logs/refresh.log
+
+  Stop / uninstall:
+    launchctl unload -w ~/Library/LaunchAgents/com.busawful.refresh.plist
+
+  NOTE: to publish the PUBLIC site after a refresh you still rebuild the static
+  version (`.venv/bin/python web/build_site.py --static`) and republish it — a
+  shared snapshot can't update itself. This job keeps the LOCAL site + forecast
+  current; wire the publish step into your deploy host for a fully live site.
+
+  Paths are hardcoded to this install; update them if you move the project.
+-->
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.busawful.refresh</string>
+
+    <key>ProgramArguments</key>
+    <array>
+        <string>/bin/bash</string>
+        <string>/Users/alexanderwolfowitz/Projects/busawful/refresh.sh</string>
+    </array>
+
+    <key>WorkingDirectory</key>
+    <string>/Users/alexanderwolfowitz/Projects/busawful</string>
+
+    <!-- Run every day at 05:40 local time. -->
+    <key>StartCalendarInterval</key>
+    <dict>
+        <key>Hour</key>
+        <integer>5</integer>
+        <key>Minute</key>
+        <integer>40</integer>
+    </dict>
+
+    <key>StandardOutPath</key>
+    <string>/Users/alexanderwolfowitz/Projects/busawful/logs/refresh.log</string>
+    <key>StandardErrorPath</key>
+    <string>/Users/alexanderwolfowitz/Projects/busawful/logs/refresh.log</string>
+</dict>
+</plist>
