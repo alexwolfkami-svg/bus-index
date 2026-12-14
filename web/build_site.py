@@ -32,7 +32,7 @@ TEMPLATE = r"""<!DOCTYPE html>
 <title>Bus Index — NYC bus reliability</title>
 <script>/* set theme before first paint: saved choice, else match the OS */
 (function(){try{var s=localStorage.getItem("bi-theme");
-  var t=s||(window.matchMedia&&matchMedia("(prefers-color-scheme:dark)").matches?"dark":"light");
+  var t=s||"light";
   document.documentElement.setAttribute("data-theme",t);}catch(e){document.documentElement.setAttribute("data-theme","light");}})();</script>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -2151,9 +2151,6 @@ window.addEventListener("hashchange",()=>{ routeFromHash(); });
 updateThemeBtn();
 const _themeBtn=document.getElementById("themeBtn");
 if(_themeBtn)_themeBtn.addEventListener("click",()=>applyTheme(isDark()?"light":"dark"));
-if(window.matchMedia){try{matchMedia("(prefers-color-scheme:dark)").addEventListener("change",e=>{
-  try{if(localStorage.getItem("bi-theme"))return;}catch(_){}
-  applyTheme(e.matches?"dark":"light");});}catch(_){}}
 </script>
 </body>
 </html>
