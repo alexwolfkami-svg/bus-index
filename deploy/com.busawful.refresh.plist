@@ -22,10 +22,12 @@
   Stop / uninstall:
     launchctl unload -w ~/Library/LaunchAgents/com.busawful.refresh.plist
 
-  NOTE: to publish the PUBLIC site after a refresh you still rebuild the static
-  version (`.venv/bin/python web/build_site.py --static`) and republish it — a
-  shared snapshot can't update itself. This job keeps the LOCAL site + forecast
-  current; wire the publish step into your deploy host for a fully live site.
+  PUBLISHING: once a GitHub 'origin' remote exists, refresh.sh auto-commits the
+  refreshed reports and pushes; Cloudflare Pages then rebuilds and redeploys the
+  PUBLIC site on its own. So this one daily job keeps both the local site and the
+  live public site current. (See deploy/DEPLOY.md. The Mac must be awake at 05:40,
+  and the git credential must be stored in the keychain for the push to be
+  non-interactive.) Set DEPLOY=0 in the job's env to keep refreshes local-only.
 
   Paths are hardcoded to this install; update them if you move the project.
 -->

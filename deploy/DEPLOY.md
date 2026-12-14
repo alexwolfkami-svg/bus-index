@@ -41,6 +41,65 @@ provision — the host's `*.pages.dev` / `*.netlify.app` URL works immediately i
 
 ---
 
+## Daily auto-updating public site — Cloudflare Pages + GitHub  ⭐ the goal
+
+**Key idea: GitHub/Cloudflare can't rebuild from the 44 GB of raw pings — so this Mac stays
+the engine and Cloudflare is just the host.** Cloudflare builds the *site* (`build_site.py
+--static`) from the small committed JSON reports; the raw data never leaves this machine.
+
+```
+launchd (daily on this Mac)
+  → refresh.sh        collect new data → regenerate reports → auto-commit + git push
+  → GitHub            stores the refreshed reports
+  → Cloudflare Pages  runs `python3 web/build_site.py --static` → deploys the new site
+```
+
+`refresh.sh` already does the commit + push automatically once an `origin` remote exists
+(set `DEPLOY=0 ./refresh.sh` to skip). The three steps below are the only ones that need
+**your** login — everything else is wired.
+
+### Step 1 — create the GitHub repo and push (one time)
+Make an **empty public** repo on github.com (e.g. `bus-index`) — *don't* add a README/licence
+(the repo already has history). Then, in this folder:
+```bash
+git remote add origin https://github.com/<your-username>/bus-index.git
+git push -u origin main
+```
+On the first push GitHub asks you to authenticate — sign in in the browser window it opens
+(or paste a Personal Access Token as the password). That token is yours; I never handle it.
+To make the *automated* daily push work without prompting, let macOS store it:
+```bash
+git config --global credential.helper osxkeychain   # then push once; the keychain remembers it
+```
+
+### Step 2 — connect Cloudflare Pages (one time)
+On **dash.cloudflare.com → Workers & Pages → Create → Pages → Connect to Git**, pick the repo,
+then set:
+- **Build command:** `python3 web/build_site.py --static`
+- **Build output directory:** `web`
+- **Environment variable:** `PYTHON_VERSION = 3.11`
+
+Save & Deploy. Your site goes live at `https://<project>.pages.dev` in ~1 minute. Every future
+`git push` (including the daily automated one) redeploys it. Turn on **Web Analytics** in the
+dashboard for a privacy-friendly visitor count — no code.
+
+### Step 3 — turn on the daily refresh (one time)
+```bash
+cp deploy/com.busawful.refresh.plist ~/Library/LaunchAgents/
+launchctl load ~/Library/LaunchAgents/com.busawful.refresh.plist
+```
+Now every day the Mac refreshes the data, pushes, and Cloudflare redeploys — hands-off.
+**Caveat:** the Mac must be awake at the scheduled hour for that day's run to happen.
+
+### Notes
+- The public site has **no Live page** (static build; no backend). Everything else — league
+  table, Your Bus, Map, Routes, Prediction — updates daily. To add live buses later, deploy
+  Path B's backend somewhere and point the Live tab at it.
+- Git stays lean: the 7.6 MB `index.html` is **not** committed (Cloudflare builds it); only the
+  small JSON reports change day to day.
+
+---
+
 ## Path B — Full app with the live-bus map
 
 Runs the Python backend in a container. Free tier works. The image is tiny — the
