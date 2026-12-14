@@ -680,6 +680,7 @@ TEMPLATE = r"""<!DOCTYPE html>
   <h1>Routes</h1>
   <p class="lede">Every NYC bus route, ranked by <b>excess wait</b> — the extra minutes you wait beyond
      the schedule. Switch the time of day to see when a route falls apart. Click a route to map it.</p>
+  <p class="lede" style="margin:-8px 0 16px;font-size:13.5px"><b>Not live.</b> This is recorded history — averages over months of data, not real-time bus positions.</p>
   <div class="controls">
     <input class="search" id="rsearch" placeholder="Search a route (e.g. M15, BXM4, Q58)…">
     <select id="rperiod"></select>
@@ -983,9 +984,11 @@ function mapChrome(){
   const wait = mapMetric==="wait";
   const vbadge = VAL ? `<span class="valok" title="Checked route-by-route against the MTA's own published wait data from 2017–2019 (the most recent it has released; ${VAL.n} routes, data.ny.gov): rank correlation +${VAL.wait_spearman}, still +0.50 after accounting for how often each route runs. Route-level reliability is broadly stable year to year, so the cross-year check is informative."><i>✓</i> consistent with MTA data</span>` : "";
   legend.innerHTML = (wait
-    ? `<div><b style="color:var(--txt)">Typical wait</b> = minutes a rider waits at the stop</div>
+    ? `<div style="font-weight:700;color:var(--txt);margin-bottom:3px">Key — what the colours mean</div>
+       <div>Each dot is a <b style="color:var(--txt)">bus stop</b>, coloured by the <b style="color:var(--txt)">typical wait</b> there.</div>
        <div class="bar waitbar"></div><div class="ends"><span>short</span><span>~7</span><span>~13</span><span>20+ min</span></div>`
-    : `<div><b style="color:var(--txt)">Excess wait</b> = extra minutes beyond the schedule</div>
+    : `<div style="font-weight:700;color:var(--txt);margin-bottom:3px">Key — what the colours mean</div>
+       <div>Each dot is a <b style="color:var(--txt)">bus stop</b>, coloured by <b style="color:var(--txt)">excess wait</b> — extra minutes beyond the schedule.</div>
        <div class="bar"></div><div class="ends"><span>on time</span><span>+3</span><span>+6</span><span>+10 min</span></div>
        <div style="margin-top:6px;opacity:.7"><span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:#30291c;margin-right:6px"></span>no published schedule</div>`)
     + `<div class="metricTog" style="margin-top:9px">
@@ -1002,21 +1005,27 @@ function mapChrome(){
       ? `The typical NYC bus rider waits about <span style="color:var(--accent)">${cityWait.toFixed(0)} min</span> at the stop`
       : "NYC bus waits";
     pDesc.innerHTML=`<span style="color:var(--txt)">That's roughly <b>double</b> the wait the timetable implies — the gap riders actually feel.</span><br>
-      Each dot is a bus stop, coloured by the <b>typical wait</b> there (greener = shorter, redder = longer). I checked these estimates route-by-route against the <b>MTA's own published figures</b> and they line up${VAL?` — and the match holds even after accounting for how often each route runs`:""}. Weekday daytimes, ${WINDOW}. Switch to <b>Reliability</b> for extra wait vs schedule. Click a dot or search your bus.`;
+      Each dot is a bus stop, coloured by the <b>typical wait</b> there (greener = shorter, redder = longer). I checked these estimates route-by-route against the <b>MTA's own published figures</b> and they line up${VAL?` — and the match holds even after accounting for how often each route runs`:""}. Weekday daytimes, ${WINDOW}. Switch to <b>Reliability</b> for extra wait vs schedule. Click a dot, or search a route or place above.`;
   } else {
     pTitle.innerHTML = cityEwt!=null
       ? `Buses run about <span style="color:var(--accent)">${cityEwt>0?"+"+cityEwt.toFixed(1):cityEwt.toFixed(1)} min</span> less predictably than the schedule promises`
       : "Reliability";
     pDesc.innerHTML=`<b>Reliability lens.</b> Each dot is coloured by <b>excess wait</b> — extra minutes beyond schedule, which also penalises bunching. This lens highlights different routes than raw wait and <b>does not track the MTA's metric</b> (see Methods → External validation); read it as a bunching indicator, not the validated figure. ${WINDOW}.`;
   }
-  pAct.innerHTML=`<div class="mapfind"><input id="mapSearch" class="search" placeholder="Find your bus — M15, Bx12, Q58…" list="routeList" autocomplete="off">
+  pAct.innerHTML=`<div class="mapfind"><input id="mapSearch" class="search" placeholder="Find a route or place — M15, Fordham Rd, Main St…" list="routeList" autocomplete="off">
     <button class="abtn" id="nearBtn">Stops near me</button></div>
     <datalist id="routeList">${DATA.routes.map(r=>`<option value="${r.route_id}">${r.long_name||""}</option>`).join("")}</datalist>`;
   document.getElementById("nearBtn").addEventListener("click",nearMe);
   const ms=document.getElementById("mapSearch");
-  const goSearch=()=>{const q=ms.value.trim().toUpperCase(); if(!q)return;
+  const goSearch=()=>{const raw=ms.value.trim(); if(!raw)return; const q=raw.toUpperCase();
+    // 1) a bus route (exact id, then prefix)
     const r=DATA.routes.find(x=>x.route_id.toUpperCase()===q)||DATA.routes.find(x=>x.route_id.toUpperCase().startsWith(q));
-    if(r){focusRoute(r.route_id);} else {ms.classList.add("miss");setTimeout(()=>ms.classList.remove("miss"),900);}};
+    if(r){focusRoute(r.route_id);return;}
+    // 2) a place / street / stop name — jump to the best-sampled matching stop
+    const ql=raw.toLowerCase();
+    const hits=DATA.stops_geo.filter(s=>s.name&&s.name.toLowerCase().includes(ql));
+    if(hits.length){ hits.sort((a,b)=>(b.n_headways||0)-(a.n_headways||0)); openStopDetail(hits[0].stop_id); return; }
+    ms.classList.add("miss");setTimeout(()=>ms.classList.remove("miss"),900);};
   ms.addEventListener("change",goSearch);
   ms.addEventListener("keydown",e=>{if(e.key==="Enter")goSearch();});
   renderWorst();
@@ -1558,12 +1567,12 @@ function renderHome(){
       <div class="leadwrap">
        <div class="leadmain">
         <div class="folio">
-          <span class="kicker">An independent reliability record</span>
+          <span class="kicker">Bus Index · how long NYC buses really make you wait</span>
           <span class="kicker r">New York City · ${S.days} days on record</span>
         </div>
         <hr class="folrule">
         <h1 class="hed">The timetable implies a ${Math.round(swtMed)}-minute wait.<br>You wait ${Math.round(awtMed)}.</h1>
-        <p class="purpose"><b>Bus Index is a free, independent tool for seeing how long NYC buses really make you wait.</b> Look up <em>your</em> route, find the worst stops near you, and judge every line against the schedule it's meant to keep — all from ${fmt(T.rows)} real GPS readings, not the printed timetable.</p>
+        <p class="purpose"><b>Bus Index measures how long NYC buses really make you wait.</b> Look up your route, find the worst stops near you, and grade every line against the schedule it's meant to keep — from ${fmt(T.rows)} real GPS readings, not the printed timetable.</p>
         <div class="svblock">
           <div class="kicker" style="margin-bottom:9px">Typical wait · citywide median</div>
           <div class="svchart">
@@ -1584,8 +1593,9 @@ function renderHome(){
     </div>
     <hr class="rule">
     <div class="league">
-      <div class="lghead"><h2>The league table</h2>
+      <div class="lghead"><h2>Every NYC bus route, ranked</h2>
         <span class="source" style="margin:0">${sortDef.n.toLowerCase()} first · graded A–F</span></div>
+      <p class="whyline" style="margin:3px 0 11px;font-size:13px">Every coloured tag is a <b>bus route</b> — <b>Bx12</b> is a Bronx bus, <b>M15</b> a Manhattan one, <b>Q58</b> a Queens one. <b>Grade A</b> keeps its schedule; <b>F</b> means you wait far longer than promised.</p>
       ${filterbar}
       <div class="source" style="margin:2px 0 6px">${boroName} spread: ${distStrip} · ${scoredB.length} routes</div>
       <table class="lg"><thead><tr>
@@ -2016,7 +2026,7 @@ function forecastSection(){
   const vcls=Math.abs(diff)<0.4?"ok":diff>0?"bad":"good";
   return `<div class="ov-hero"><div class="eyebrow">the week ahead · rebuilt daily${F.weather_forecast_live?' · live weather':''}</div>
       <h1>Your bus, forecast seven days out</h1>
-      <p class="lede">The typical citywide wait for the next 7 days, rebuilt every day from the newest data and the live weather. Here's the week at a glance.</p></div>
+      <p class="lede"><b>What this predicts:</b> how long you'll wait for a bus over the <b>next 7 days</b> — estimated mostly from the day of the week and the recent trend, and rebuilt every day from the newest data. Here's the week at a glance.</p></div>
     <div class="fcbig">
       <div class="fcbn">${wk.toFixed(0)}<span>min</span></div>
       <div class="fcbt"><div class="fcbverdict v-${vcls}">${verdict}</div>
