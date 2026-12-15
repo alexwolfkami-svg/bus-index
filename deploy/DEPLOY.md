@@ -143,3 +143,37 @@ Then redeploy (Path A: re-run `python web/build_site.py --static` and re-drop `w
 push to GitHub if Pages builds from the repo; Path B: push to GitHub → auto-build).
 To also refresh the schedule baseline, re-download the static GTFS first
 (see `metric/compute_index.py` header).
+
+---
+
+## Consistent coverage (so the forecast is trustworthy)
+
+The forecast is only as good as the data behind it. Recorded coverage currently
+swings between **~13 and ~20 of 24 hours per day** — the recorder stops whenever
+the Mac sleeps. Because the gaps move around day to day, the model partly learns
+the *recorder's* schedule instead of the buses'. Steady coverage fixes that.
+
+Poll rate is NOT the problem — vehicles are polled every 30s, which is plenty.
+It is purely **uptime**. Levers, cheapest first:
+
+1. **Keep the Mac plugged in with the lid open.** The LaunchAgent now runs the
+   recorder under `caffeinate -ims` (no idle / disk / system sleep while on AC).
+   This alone gets you ~24/7 as long as the lid stays open on power.
+2. **Allow lid-closed running** (optional, needs your password, reversible):
+   ```bash
+   sudo pmset -c disablesleep 1      # never sleep on AC (even lid closed)
+   # undo later with: sudo pmset -c disablesleep 0
+   ```
+3. **Move the recorder to an always-on host** (the real long-term answer): a
+   Raspberry Pi or a small always-on box/VPS running `python -m busawful.recorder`
+   with the same `.env`. Frees your laptop entirely and gives true 24/7 coverage.
+
+### Apply the new caffeinate flags
+
+The plist was updated; reload it so the running recorder picks up `-ims`:
+```bash
+cp deploy/com.busawful.recorder.plist ~/Library/LaunchAgents/
+launchctl unload ~/Library/LaunchAgents/com.busawful.recorder.plist
+launchctl load -w ~/Library/LaunchAgents/com.busawful.recorder.plist
+launchctl list | grep busawful     # confirm it's back with a fresh PID
+```

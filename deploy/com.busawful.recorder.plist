@@ -25,10 +25,18 @@
     <key>Label</key>
     <string>com.busawful.recorder</string>
 
+    <!--
+      caffeinate flags: -i (no idle sleep) -m (no disk sleep) -s (no system sleep
+      while on AC power). This keeps the recorder collecting continuously whenever
+      the Mac is PLUGGED IN and the LID IS OPEN. Note: macOS still sleeps a laptop
+      on lid-close regardless of caffeinate; for true round-the-clock coverage keep
+      the lid open on power, or run `sudo pmset -c disablesleep 1`, or move the
+      recorder to an always-on host (see deploy/DEPLOY.md → "Consistent coverage").
+    -->
     <key>ProgramArguments</key>
     <array>
         <string>/usr/bin/caffeinate</string>
-        <string>-i</string>
+        <string>-ims</string>
         <string>/Users/alexanderwolfowitz/Projects/busawful/.venv/bin/python</string>
         <string>-m</string>
         <string>busawful.recorder</string>
