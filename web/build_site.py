@@ -524,8 +524,8 @@ TEMPLATE = r"""<!DOCTYPE html>
     margin-top:7px;letter-spacing:.02em}
   @media(max-width:820px){.leadwrap{grid-template-columns:1fr;gap:16px}
     .leadphoto{order:1}.leadphoto img{min-height:0;height:260px}}
-  .lead .hed{font-family:var(--serif);font-weight:500;font-size:clamp(34px,5.4vw,60px);line-height:1.02;
-    letter-spacing:-.022em;margin:10px 0 0;max-width:15ch}
+  .lead .hed{font-family:var(--serif);font-weight:600;font-size:clamp(40px,6.4vw,74px);line-height:1.0;
+    letter-spacing:-.03em;margin:12px 0 0;max-width:20ch;text-wrap:balance}
   .lead .purpose{font-size:17px;line-height:1.52;color:var(--txt);max-width:62ch;margin:14px 0 2px;font-weight:400}
   .lead .purpose b{font-weight:700}
   .lead .purpose em{font-style:italic;color:var(--accent)}
@@ -1557,7 +1557,7 @@ function renderHome(){
           <span class="kicker r">New York City · ${S.days} days on record</span>
         </div>
         <hr class="folrule">
-        <h1 class="hed">How long does your bus<br>really make you wait?</h1>
+        <h1 class="hed">How long does your bus really make you wait?</h1>
         <p class="purpose"><b>Bus Index measures the real wait on every NYC bus.</b> I recorded every bus in the city for ${S.days} days — ${fmt(T.rows)} GPS readings — to find the wait riders actually get, not the one the schedule promises.</p>
         <div class="homefind">
           <input id="homeSearch2" class="search" placeholder="Look up your bus — M15, Bx12, Q58…" list="homeRouteList" autocomplete="off">
