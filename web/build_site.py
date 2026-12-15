@@ -735,7 +735,9 @@ TEMPLATE = r"""<!DOCTYPE html>
 <script>
 const DATA = /*DATA*/;
 const SHAPES = /*SHAPES*/;
-const STATIC = /*STATIC*/;   /* true on the static (no-backend) build: Live is removed, no /api/ calls */
+const STATIC = /*STATIC*/;   /* true on the static (no-backend) build: no local FastAPI; the per-stop live timetable stays off */
+const LIVE_API = /*LIVE_API*/;   /* true when a Cloudflare Pages Function proxies /api/live + /api/alerts (key stays server-side) */
+const SHOW_LIVE = !STATIC || LIVE_API;   /* whether the Live page + live bus map + alerts are available */
 const fmt=n=>n==null?"—":n.toLocaleString();
 const kfmt=n=>n==null?"—":n>=1e6?(n/1e6).toFixed(1)+"M":n>=1e3?Math.round(n/1e3)+"k":""+n;
 const T=DATA.totals,S=DATA.data_span;
@@ -1001,7 +1003,7 @@ function setPage(p){
     else pn.style.display="none";
   }
 }
-const PAGES=STATIC?["home","yourbus","map","routes","predict","methods"]:["home","yourbus","map","routes","predict","live","methods"];
+const PAGES=SHOW_LIVE?["home","yourbus","map","routes","predict","live","methods"]:["home","yourbus","map","routes","predict","methods"];
 const PAGELABEL={home:"Home",yourbus:"Your Bus",map:"Map",routes:"Routes",predict:"Prediction",live:"Live",methods:"Methods"};
 const FPID={home:"pageHome",yourbus:"pageYourbus",routes:"pageRoutes",predict:"pagePredict",methods:"pageMethods",overview:"pageOverview"};
 document.querySelectorAll("nav button").forEach(b=>b.addEventListener("click",()=>setPage(b.dataset.page)));
@@ -1176,7 +1178,7 @@ function alertsHtmlStr(){
     +`</div></details>`;
 }
 async function loadAlerts(){
-  if(STATIC)return;
+  if(!SHOW_LIVE)return;
   try{
     const r=await fetch("/api/alerts?limit=60",{cache:"no-store"}); const j=await r.json();
     alertsData={count:j.count||0, list:(j.alerts||[]).filter(a=>a.header).slice(0,8)};
@@ -1216,19 +1218,24 @@ function renderLivePanel(){
   bindAlertToggle(); updateAgo();
 }
 async function refreshLive(){
-  if(STATIC)return;
+  if(!SHOW_LIVE)return;
   try{
     const r=await fetch("/api/live",{cache:"no-store"}); if(!r.ok)throw new Error();
     const j=await r.json();
     liveBuses=j.buses||[]; liveUpdated=Date.now(); liveCount=liveBuses.length;
     drawLive(); renderLivePanel(); renderTicker();
   }catch(e){
-    pTitle.textContent="Live buses need the server";
+    pTitle.textContent="Live is catching its breath";
     pDesc.textContent="";
-    pbody.innerHTML=`<div class="count">The live feed is served by the backend.</div>
-      <p style="color:var(--muted);font-size:13px;line-height:1.6;padding:0 2px">
-      Start it in a terminal:<br><code style="background:var(--chip);padding:2px 6px;border-radius:5px">python -m busawful.webapp</code><br>
-      then open <b>http://localhost:8800</b> and click <b>Live</b> again.</p>`;
+    pbody.innerHTML = LIVE_API
+      ? `<p style="color:var(--muted);font-size:13.5px;line-height:1.6;padding:0 2px">
+         Couldn't reach the live feed just now. The positions come straight from
+         MTA Bus Time, which hiccups from time to time — give it a few seconds and
+         click <b>Live</b> again.</p>`
+      : `<div class="count">The live feed is served by the backend.</div>
+         <p style="color:var(--muted);font-size:13px;line-height:1.6;padding:0 2px">
+         Start it in a terminal:<br><code style="background:var(--chip);padding:2px 6px;border-radius:5px">python -m busawful.webapp</code><br>
+         then open <b>http://localhost:8800</b> and click <b>Live</b> again.</p>`;
   }
 }
 function stopLive(){
@@ -2126,8 +2133,8 @@ function renderPredict(){
   const pm=document.getElementById("pMethods"); if(pm)pm.addEventListener("click",()=>setPage("methods"));
 }
 
-if(STATIC){
-  // no backend on the static build: drop the Live tab entirely so nothing hits /api/
+if(!SHOW_LIVE){
+  // no live backend: drop the Live tab entirely so nothing hits /api/
   const lb=document.querySelector('nav button[data-page="live"]'); if(lb)lb.remove();
 }
 renderTicker();
@@ -2177,6 +2184,7 @@ def analytics_snippet(static: bool) -> str:
 def main() -> None:
     import sys
     static = "--static" in sys.argv
+    live_proxy = "--live-proxy" in sys.argv  # keep the Live page, served by the Cloudflare Pages Function at /api/live
     data = json.loads(DATA.read_text())
     val_path = ROOT / "metric" / "out" / "mta_validation.json"
     if val_path.exists():
@@ -2202,10 +2210,12 @@ def main() -> None:
             .replace("/*DATA*/", json.dumps(data))
             .replace("/*SHAPES*/", json.dumps(shapes, separators=(",", ":")))
             .replace("/*STATIC*/", "true" if static else "false")
+            .replace("/*LIVE_API*/", "true" if live_proxy else "false")
             .replace("/*BUSPHOTO*/", bus_datauri)
             .replace("<!--ANALYTICS-->", analytics_snippet(static)))
     OUT.write_text(html)
-    print(f"wrote {OUT}  ({len(html)//1024} KB){'  [STATIC build: Live removed, no /api calls]' if static else ''}")
+    tag = "  [STATIC build: no local backend" + (", Live via /api proxy]" if live_proxy else ", Live removed]") if static else ""
+    print(f"wrote {OUT}  ({len(html)//1024} KB){tag}")
 
 
 if __name__ == "__main__":
