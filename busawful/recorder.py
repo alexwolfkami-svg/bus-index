@@ -191,23 +191,28 @@ class Recorder:
         signal.signal(signal.SIGINT, self._handle_signal)
         signal.signal(signal.SIGTERM, self._handle_signal)
 
+        slow = self.settings.collect_slow_feeds
         logger.info(
-            "recorder starting: vehicles every %ds, trip_updates+alerts every %ds; "
+            "recorder starting: vehicles every %ds, slow feeds (trip_updates+alerts) %s; "
             "flush every %ds or %d rows; data -> %s",
-            self.settings.vehicle_poll_seconds, self.settings.slow_poll_seconds,
+            self.settings.vehicle_poll_seconds,
+            ("every %ds" % self.settings.slow_poll_seconds) if slow else "DISABLED (vehicle_positions only)",
             self.settings.flush_interval_seconds, self.settings.flush_max_rows,
             self.settings.data_dir,
         )
 
-        slow_thread = threading.Thread(
-            target=self._run_slow_loop, name="slow-feeds", daemon=True
-        )
-        slow_thread.start()
+        slow_thread = None
+        if slow:
+            slow_thread = threading.Thread(
+                target=self._run_slow_loop, name="slow-feeds", daemon=True
+            )
+            slow_thread.start()
 
         # Vehicle loop runs on the main thread so it exits promptly on signal.
         self._run_vehicle_loop()
 
-        slow_thread.join(timeout=self.settings.http_timeout_seconds + 5)
+        if slow_thread is not None:
+            slow_thread.join(timeout=self.settings.http_timeout_seconds + 5)
         logger.info("recorder stopped cleanly")
 
 

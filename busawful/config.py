@@ -33,6 +33,13 @@ VEHICLE_POLL_SECONDS = 30
 # tripUpdates and alerts change slowly; 60s is plenty.
 SLOW_POLL_SECONDS = 60
 
+# --- What to collect ----------------------------------------------------------
+# vehicle_positions is all the ranking + forecast need (~50 MB/day). The raw
+# tripUpdates + alerts feeds are only useful for a local Live/arrivals backend;
+# the public site now serves Live via the Cloudflare proxy, so these default OFF
+# (tripUpdates alone was ~38 GB). Set BUSAWFUL_SLOW_FEEDS=1 to collect them.
+COLLECT_SLOW_FEEDS = os.environ.get("BUSAWFUL_SLOW_FEEDS", "0").strip().lower() in ("1", "true", "yes", "on")
+
 # --- HTTP ---------------------------------------------------------------------
 HTTP_TIMEOUT_SECONDS = 15
 HTTP_RETRIES = 3
@@ -74,6 +81,7 @@ class Settings:
     http_backoff_base_seconds: float = HTTP_BACKOFF_BASE_SECONDS
     flush_interval_seconds: int = FLUSH_INTERVAL_SECONDS
     flush_max_rows: int = FLUSH_MAX_ROWS
+    collect_slow_feeds: bool = COLLECT_SLOW_FEEDS
     data_dir: Path = DATA_DIR
     vehicle_positions_dir: Path = VEHICLE_POSITIONS_DIR
     trip_updates_dir: Path = TRIP_UPDATES_DIR
