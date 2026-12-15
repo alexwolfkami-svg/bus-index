@@ -10,15 +10,15 @@
   "daily_wait_vs_precip": {
     "raw_pearson": 0.133,
     "raw_spearman": 0.03,
-    "controlled_pearson": 0.12,
-    "controlled_spearman": -0.124,
+    "controlled_pearson": 0.104,
+    "controlled_spearman": -0.116,
     "controls": "linear time trend (removes coverage drift/seasonality), log(daily coverage), day-of-week"
   },
   "wet_vs_dry_min": {
     "raw_delta": 0.31,
-    "controlled_delta": 0.26
+    "controlled_delta": 0.2
   },
-  "cold_day_controlled_pearson_wait_vs_tmin": -0.132,
+  "cold_day_controlled_pearson_wait_vs_tmin": -0.152,
   "median_daily_wait_min": 13.03,
-  "verdict": "After removing coverage drift, wetter-than-normal days are associated with LONGER waits (controlled r=+0.12); \u2248+0.26 min on wet days vs dry, net of drift. The effect is weak/near-zero once drift is controlled \u2014 honest null: at the daily citywide level I can't cleanly show weather moving the wait."
+  "verdict": "After removing coverage drift, wetter-than-normal days are associated with LONGER waits (controlled r=+0.10); \u2248+0.20 min on wet days vs dry, net of drift. The effect is weak/near-zero once drift is controlled \u2014 honest null: at the daily citywide level I can't cleanly show weather moving the wait."
 }
