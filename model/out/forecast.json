@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-14T21:12",
+  "generated_at": "2026-12-15T05:40",
   "latest_data_date": "2026-12-15",
   "horizon_days": 7,
   "panel_routes": 245,
@@ -11,8 +11,8 @@
       "dow": "Wed",
       "point": 13.07,
       "precip_mm": 3.7,
-      "tmax": 11.3,
-      "wind": 25.8,
+      "tmax": 13.0,
+      "wind": 27.8,
       "weather_known": true,
       "lo": 11.95,
       "hi": 14.19
@@ -31,57 +31,57 @@
     {
       "date": "2026-12-18",
       "dow": "Fri",
-      "point": 12.48,
+      "point": 12.42,
       "precip_mm": 0.0,
-      "tmax": 7.8,
-      "wind": 18.4,
+      "tmax": 8.2,
+      "wind": 16.6,
       "weather_known": true,
-      "lo": 11.36,
-      "hi": 13.6
+      "lo": 11.3,
+      "hi": 13.54
     },
     {
       "date": "2026-12-19",
       "dow": "Sat",
-      "point": 13.4,
+      "point": 13.26,
       "precip_mm": 0.0,
-      "tmax": 5.8,
-      "wind": 15.3,
+      "tmax": 6.0,
+      "wind": 10.5,
       "weather_known": true,
-      "lo": 12.28,
-      "hi": 14.52
+      "lo": 12.14,
+      "hi": 14.38
     },
     {
       "date": "2026-12-20",
       "dow": "Sun",
-      "point": 13.46,
+      "point": 13.67,
       "precip_mm": 0.0,
-      "tmax": 6.1,
-      "wind": 9.5,
+      "tmax": 5.1,
+      "wind": 16.3,
       "weather_known": true,
-      "lo": 12.34,
-      "hi": 14.58
+      "lo": 12.55,
+      "hi": 14.79
     },
     {
       "date": "2026-12-21",
       "dow": "Mon",
-      "point": 13.06,
+      "point": 13.3,
       "precip_mm": 0.0,
-      "tmax": 7.9,
-      "wind": 21.6,
+      "tmax": 7.2,
+      "wind": 29.8,
       "weather_known": true,
-      "lo": 11.94,
-      "hi": 14.18
+      "lo": 12.18,
+      "hi": 14.42
     },
     {
       "date": "2026-12-22",
       "dow": "Tue",
-      "point": 12.07,
+      "point": 12.93,
       "precip_mm": 0.0,
-      "tmax": 19.6,
-      "wind": 13.5,
-      "weather_known": false,
-      "lo": 10.95,
-      "hi": 13.19
+      "tmax": 6.1,
+      "wind": 27.5,
+      "weather_known": true,
+      "lo": 11.81,
+      "hi": 14.05
     }
   ],
   "recent_actual": [
@@ -259,7 +259,7 @@
       {
         "date": "2026-12-16",
         "dow": "Wed",
-        "point": 13.31
+        "point": 13.32
       },
       {
         "date": "2026-12-17",
@@ -269,34 +269,34 @@
       {
         "date": "2026-12-18",
         "dow": "Fri",
-        "point": 12.15
+        "point": 12.06
       },
       {
         "date": "2026-12-19",
         "dow": "Sat",
-        "point": 12.88
+        "point": 12.69
       },
       {
         "date": "2026-12-20",
         "dow": "Sun",
-        "point": 12.43
+        "point": 12.72
       },
       {
         "date": "2026-12-21",
         "dow": "Mon",
-        "point": 12.77
+        "point": 13.11
       },
       {
         "date": "2026-12-22",
         "dow": "Tue",
-        "point": 11.93
+        "point": 12.89
       }
     ],
     "BK": [
       {
         "date": "2026-12-16",
         "dow": "Wed",
-        "point": 13.64
+        "point": 13.66
       },
       {
         "date": "2026-12-17",
@@ -306,34 +306,34 @@
       {
         "date": "2026-12-18",
         "dow": "Fri",
-        "point": 12.84
+        "point": 12.78
       },
       {
         "date": "2026-12-19",
         "dow": "Sat",
-        "point": 13.73
+        "point": 13.6
       },
       {
         "date": "2026-12-20",
         "dow": "Sun",
-        "point": 13.77
+        "point": 13.97
       },
       {
         "date": "2026-12-21",
         "dow": "Mon",
-        "point": 13.48
+        "point": 13.71
       },
       {
         "date": "2026-12-22",
         "dow": "Tue",
-        "point": 12.6
+        "point": 13.45
       }
     ],
     "BX": [
       {
         "date": "2026-12-16",
         "dow": "Wed",
-        "point": 12.69
+        "point": 12.7
       },
       {
         "date": "2026-12-17",
@@ -343,27 +343,27 @@
       {
         "date": "2026-12-18",
         "dow": "Fri",
-        "point": 12.25
+        "point": 12.2
       },
       {
         "date": "2026-12-19",
         "dow": "Sat",
-        "point": 12.91
+        "point": 12.78
       },
       {
         "date": "2026-12-20",
         "dow": "Sun",
-        "point": 12.42
+        "point": 12.6
       },
       {
         "date": "2026-12-21",
         "dow": "Mon",
-        "point": 12.28
+        "point": 12.51
       },
       {
         "date": "2026-12-22",
         "dow": "Tue",
-        "point": 11.65
+        "point": 12.1
       }
     ],
     "QN": [
@@ -380,34 +380,34 @@
       {
         "date": "2026-12-18",
         "dow": "Fri",
-        "point": 12.12
+        "point": 12.06
       },
       {
         "date": "2026-12-19",
         "dow": "Sat",
-        "point": 12.54
+        "point": 12.38
       },
       {
         "date": "2026-12-20",
         "dow": "Sun",
-        "point": 12.39
+        "point": 12.64
       },
       {
         "date": "2026-12-21",
         "dow": "Mon",
-        "point": 12.34
+        "point": 12.65
       },
       {
         "date": "2026-12-22",
         "dow": "Tue",
-        "point": 11.48
+        "point": 12.13
       }
     ],
     "SI": [
       {
         "date": "2026-12-16",
         "dow": "Wed",
-        "point": 15.2
+        "point": 15.15
       },
       {
         "date": "2026-12-17",
@@ -422,22 +422,22 @@
       {
         "date": "2026-12-19",
         "dow": "Sat",
-        "point": 16.17
+        "point": 16.16
       },
       {
         "date": "2026-12-20",
         "dow": "Sun",
-        "point": 15.96
+        "point": 16.0
       },
       {
         "date": "2026-12-21",
         "dow": "Mon",
-        "point": 15.3
+        "point": 15.35
       },
       {
         "date": "2026-12-22",
         "dow": "Tue",
-        "point": 14.55
+        "point": 14.65
       }
     ]
   },
