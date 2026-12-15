@@ -177,3 +177,26 @@ launchctl unload ~/Library/LaunchAgents/com.busawful.recorder.plist
 launchctl load -w ~/Library/LaunchAgents/com.busawful.recorder.plist
 launchctl list | grep busawful     # confirm it's back with a fresh PID
 ```
+
+---
+
+## Enabling live bus positions (the /api proxy)
+
+The site can show live buses without ever exposing the MTA key. A pair of
+Cloudflare Pages Functions (`functions/api/live.js`, `functions/api/alerts.js`)
+fetch the GTFS-realtime feeds server-side and return JSON; the key lives only in
+a Cloudflare env var. The decoder is dependency-free (`functions/_gtfsrt.js`).
+
+These functions are already in the repo but **dormant** — the default build
+(`python web/build_site.py --static`) keeps the Live tab hidden. To turn it on:
+
+1. **Add the key as an env var** (Cloudflare dashboard → your Pages project →
+   Settings → Environment variables → Production):
+   `MTA_BUS_API_KEY = <your MTA Bus Time key>`  (same value as in `.env`).
+   Do this in the dashboard only — never commit the key.
+2. **Change the build command** (Settings → Builds & deployments → Build command):
+   `python3 web/build_site.py --static --live-proxy`
+3. **Redeploy** (push any commit, or "Retry deployment"). The Live tab reappears
+   and pulls from `/api/live`; if the feed hiccups it shows a friendly retry note.
+
+To turn it back off, drop `--live-proxy` from the build command and redeploy.
