@@ -484,8 +484,8 @@ TEMPLATE = r"""<!DOCTYPE html>
   hr.rule{border:0;border-top:1px solid var(--line);margin:26px 0;position:relative}
   hr.rule::after{content:"";position:absolute;left:0;right:0;top:3px;border-top:1px solid var(--line);opacity:.5}
   hr.rule.heavy{border-top:2px solid var(--txt);margin:0 0 20px}
-  .kicker{font-family:var(--mono);font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted)}
-  .source{font-family:var(--mono);font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin-top:8px}
+  .kicker{font-family:var(--mono);font-size:12.5px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}
+  .source{font-family:var(--mono);font-size:12px;letter-spacing:.05em;text-transform:uppercase;color:var(--muted);margin-top:8px}
   /* MTA-style route bullet */
   .bul{display:inline-flex;align-items:center;justify-content:center;font-family:var(--sans);font-weight:700;
     font-size:13px;letter-spacing:.01em;color:#fff;background:var(--accent);padding:2px 7px;border-radius:3px;
@@ -544,8 +544,8 @@ TEMPLATE = r"""<!DOCTYPE html>
   @media(max-width:860px){.leadgrid{grid-template-columns:1fr;gap:22px}}
   /* scheduled-vs-actual bar chart (lead) */
   .svchart{display:grid;gap:14px;margin:4px 0 2px}
-  .svrow{display:grid;grid-template-columns:70px 1fr;gap:12px;align-items:center}
-  .svlbl{font-family:var(--mono);font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);text-align:right}
+  .svrow{display:grid;grid-template-columns:88px 1fr;gap:12px;align-items:center}
+  .svlbl{font-family:var(--mono);font-size:12.5px;text-transform:uppercase;letter-spacing:.03em;color:var(--txt);text-align:right}
   .svbar{position:relative;height:30px;background:transparent;border-left:1px solid var(--line)}
   .svfill{height:100%;display:flex;align-items:center;justify-content:flex-end;padding-right:9px;
     font-family:var(--mono);font-weight:600;font-size:13px;color:#fff;white-space:nowrap}
@@ -556,8 +556,8 @@ TEMPLATE = r"""<!DOCTYPE html>
   .lghead{display:flex;align-items:baseline;justify-content:space-between;gap:16px;margin:0 0 2px}
   .lghead h2{font-size:24px;margin:0;letter-spacing:-.01em}
   table.lg{width:100%;border-collapse:collapse;margin-top:6px}
-  table.lg th{position:sticky;top:0;background:var(--thead);font-family:var(--mono);font-weight:600;font-size:12px;
-    text-transform:uppercase;letter-spacing:.05em;color:var(--txt);text-align:right;padding:11px 12px;
+  table.lg th{position:sticky;top:0;background:var(--thead);font-family:var(--mono);font-weight:600;font-size:13px;
+    text-transform:uppercase;letter-spacing:.02em;color:var(--txt);text-align:right;padding:11px 12px;
     border-bottom:2px solid var(--txt);border-top:1px solid var(--line);white-space:nowrap}
   table.lg th.l{text-align:left}
   table.lg thead th:first-child{border-top-left-radius:3px}
@@ -574,9 +574,9 @@ TEMPLATE = r"""<!DOCTYPE html>
   table.lg .gcell{font-size:28px;font-weight:600;width:38px;line-height:1}
   table.lg .pw{font-size:17px;font-weight:700;color:var(--txt)}
   table.lg .pw .u{font-size:10.5px;font-weight:400;color:var(--muted);margin-left:1px}
-  table.lg .ex{font-size:14.5px;font-weight:600}
+  table.lg .ex{font-size:15.5px;font-weight:700}
   table.lg .sec{font-size:12.5px;color:var(--muted)}
-  table.lg .rk{font-family:var(--mono);color:var(--muted);font-size:12px;width:26px;font-weight:400}
+  table.lg .rk{font-family:var(--mono);color:var(--muted);font-size:13px;width:26px;font-weight:400}
   table.lg .bcell{width:56px}
   table.lg .bul{font-size:13.5px;padding:3px 8px}
   table.lg th{padding-top:12px;padding-bottom:9px}
@@ -605,19 +605,19 @@ TEMPLATE = r"""<!DOCTYPE html>
   .homefind .search{flex:1;min-width:0;font-size:16px;padding:13px 15px}
   .homego{white-space:nowrap;font-size:14px;padding:13px 18px}
   @media(max-width:460px){.homefind{flex-direction:column}.homego{width:100%}}
-  .hooknum{font-family:var(--serif);font-weight:500;font-size:clamp(22px,3vw,31px);letter-spacing:-.01em;
-    line-height:1.14;margin:0 0 16px;max-width:20ch}
+  .hooknum{font-family:var(--serif);font-weight:600;font-size:clamp(25px,3.6vw,38px);letter-spacing:-.015em;
+    line-height:1.12;margin:0 0 16px;max-width:20ch}
   .homedoors{display:grid;grid-template-columns:repeat(3,1fr);gap:0 38px}
   @media(max-width:760px){.homedoors{grid-template-columns:1fr;gap:0}}
   .door{display:block;padding:16px 0;border-top:2px solid var(--txt);cursor:pointer;color:inherit;text-decoration:none}
-  .doorh{font-family:var(--serif);font-weight:600;font-size:21px;letter-spacing:-.01em;margin-bottom:5px}
-  .door p{color:var(--muted);font-size:14px;line-height:1.5;margin:0 0 10px;max-width:34ch}
-  .doorgo{font-family:var(--mono);font-size:11.5px;letter-spacing:.05em;text-transform:uppercase;color:var(--accent)}
+  .doorh{font-family:var(--serif);font-weight:600;font-size:23px;letter-spacing:-.01em;margin-bottom:6px}
+  .door p{color:var(--muted);font-size:15px;line-height:1.5;margin:0 0 11px;max-width:34ch}
+  .doorgo{font-family:var(--mono);font-size:13px;letter-spacing:.04em;text-transform:uppercase;color:var(--accent);font-weight:600}
   .door:hover .doorh{color:var(--accent)} .door:hover .doorgo{color:var(--accent2)}
   .lgfoot{display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-top:12px}
   .lgmore{font-family:var(--mono);font-size:12px;color:var(--accent);cursor:pointer;background:none;border:0;padding:6px 0}
   .svblock{margin-top:22px;max-width:520px}
-  .whyline{margin:12px 0 0;font-size:14px;line-height:1.5;color:var(--muted)}
+  .whyline{margin:12px 0 0;font-size:15.5px;line-height:1.55;color:var(--muted)}
   .whyline b{color:var(--txt);font-weight:700}
   .fctrls{display:flex;gap:12px;flex-wrap:wrap;align-items:center}
   .fsel{display:inline-flex;align-items:center;gap:7px;font-family:var(--mono);font-size:10px;font-weight:600;
@@ -1592,9 +1592,10 @@ function renderHome(){
     <div class="league">
       <div class="lghead"><h2>The ten worst buses</h2>
         <span class="source" style="margin:0">most extra wait vs schedule · graded A–F</span></div>
+      <p class="whyline" style="margin:4px 0 12px">Each coloured tag is a <b>bus route</b> (Bx12, M15, Q58…). <b>Typical wait</b> is what you actually wait at the stop; <b>extra wait</b> is how much longer that is than the timetable promises. <b>Grade A</b> keeps its schedule; <b>F</b> is far worse.</p>
       <table class="lg lghome"><thead><tr>
         <th class="l">#</th><th class="l">Route</th><th class="l">Line</th><th>Grade</th>
-        <th>Typical&nbsp;wait</th><th>Excess</th></tr></thead>
+        <th>Typical&nbsp;wait</th><th>Extra&nbsp;wait</th></tr></thead>
       <tbody>${topRows}</tbody></table>
       <div class="lgfoot">
         <button class="lgmore" data-go="routes">Browse all ${scored.length} routes →</button>
