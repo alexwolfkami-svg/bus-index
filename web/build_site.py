@@ -37,7 +37,7 @@ TEMPLATE = r"""<!DOCTYPE html>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Public+Sans:ital,wght@0,400;0,500;0,600;0,700;1,400&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;0,6..72,700;0,6..72,800;1,6..72,400&family=Public+Sans:ital,wght@0,400;0,500;0,600;0,700;1,400&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
   :root{
     --bg:#efe8d8; --panel:#f6efe1f2; --panel-solid:#f6efe1; --line:#d7cdb8;
@@ -524,8 +524,9 @@ TEMPLATE = r"""<!DOCTYPE html>
     margin-top:7px;letter-spacing:.02em}
   @media(max-width:820px){.leadwrap{grid-template-columns:1fr;gap:16px}
     .leadphoto{order:1}.leadphoto img{min-height:0;height:260px}}
-  .lead .hed{font-family:var(--serif);font-weight:600;font-size:clamp(40px,6.4vw,74px);line-height:1.0;
-    letter-spacing:-.03em;margin:12px 0 0;max-width:20ch;text-wrap:balance}
+  .lead .hed{font-family:var(--serif);font-weight:800;font-size:clamp(46px,7.8vw,92px);line-height:.95;
+    letter-spacing:-.035em;margin:14px 0 2px;max-width:17ch;text-wrap:balance}
+  .lead .hed .hl{color:var(--accent)}
   .lead .purpose{font-size:17px;line-height:1.52;color:var(--txt);max-width:62ch;margin:14px 0 2px;font-weight:400}
   .lead .purpose b{font-weight:700}
   .lead .purpose em{font-style:italic;color:var(--accent)}
@@ -1557,7 +1558,7 @@ function renderHome(){
           <span class="kicker r">New York City · ${S.days} days on record</span>
         </div>
         <hr class="folrule">
-        <h1 class="hed">How long does your bus really make you wait?</h1>
+        <h1 class="hed">How long does your bus <span class="hl">really</span> make you wait?</h1>
         <p class="purpose"><b>Bus Index measures the real wait on every NYC bus.</b> I recorded every bus in the city for ${S.days} days — ${fmt(T.rows)} GPS readings — to find the wait riders actually get, not the one the schedule promises.</p>
         <div class="homefind">
           <input id="homeSearch2" class="search" placeholder="Look up your bus — M15, Bx12, Q58…" list="homeRouteList" autocomplete="off">
