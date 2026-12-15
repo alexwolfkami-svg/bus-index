@@ -523,7 +523,7 @@ TEMPLATE = r"""<!DOCTYPE html>
   .leadphoto figcaption{font-family:var(--mono);font-size:10px;line-height:1.45;color:var(--muted);
     margin-top:7px;letter-spacing:.02em}
   @media(max-width:820px){.leadwrap{grid-template-columns:1fr;gap:16px}
-    .leadphoto{order:-1}.leadphoto img{min-height:0;height:320px}}
+    .leadphoto{order:1}.leadphoto img{min-height:0;height:260px}}
   .lead .hed{font-family:var(--serif);font-weight:500;font-size:clamp(34px,5.4vw,60px);line-height:1.02;
     letter-spacing:-.022em;margin:10px 0 0;max-width:15ch}
   .lead .purpose{font-size:17px;line-height:1.52;color:var(--txt);max-width:62ch;margin:14px 0 2px;font-weight:400}
@@ -594,6 +594,25 @@ TEMPLATE = r"""<!DOCTYPE html>
     table.lg .gcell{font-size:22px}
     table.lg .pw{font-size:15px}
   }
+  /* home ten-worst table has only 6 cols — keep Typical wait on phones, drop Excess instead */
+  @media(max-width:640px){
+    table.lg.lghome th:nth-child(5),table.lg.lghome td:nth-child(5){display:table-cell}
+    table.lg.lghome th:nth-child(6),table.lg.lghome td:nth-child(6){display:none}
+  }
+  /* ---- home: hero search · the one hook · the three doors ---- */
+  .homefind{display:flex;gap:10px;margin:22px 0 2px;max-width:540px}
+  .homefind .search{flex:1;min-width:0;font-size:16px;padding:13px 15px}
+  .homego{white-space:nowrap;font-size:14px;padding:13px 18px}
+  @media(max-width:460px){.homefind{flex-direction:column}.homego{width:100%}}
+  .hooknum{font-family:var(--serif);font-weight:500;font-size:clamp(22px,3vw,31px);letter-spacing:-.01em;
+    line-height:1.14;margin:0 0 16px;max-width:20ch}
+  .homedoors{display:grid;grid-template-columns:repeat(3,1fr);gap:0 38px}
+  @media(max-width:760px){.homedoors{grid-template-columns:1fr;gap:0}}
+  .door{display:block;padding:16px 0;border-top:2px solid var(--txt);cursor:pointer;color:inherit;text-decoration:none}
+  .doorh{font-family:var(--serif);font-weight:600;font-size:21px;letter-spacing:-.01em;margin-bottom:5px}
+  .door p{color:var(--muted);font-size:14px;line-height:1.5;margin:0 0 10px;max-width:34ch}
+  .doorgo{font-family:var(--mono);font-size:11.5px;letter-spacing:.05em;text-transform:uppercase;color:var(--accent)}
+  .door:hover .doorh{color:var(--accent)} .door:hover .doorgo{color:var(--accent2)}
   .lgfoot{display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-top:12px}
   .lgmore{font-family:var(--mono);font-size:12px;color:var(--accent);cursor:pointer;background:none;border:0;padding:6px 0}
   .svblock{margin-top:22px;max-width:520px}
@@ -1503,87 +1522,48 @@ const BUS_PHOTO="/*BUSPHOTO*/";
 function renderHome(){
   const body=document.getElementById("homeBody");
   const scored=DATA.routes.filter(r=>r.awt!=null);
-  // wait-vs-wait hook (honest ~2x): scheduled wait vs actual typical wait, citywide medians
+  // the one hook: scheduled wait vs actual typical wait, citywide medians
   const swtMed=median(scored.filter(r=>r.swt!=null).map(r=>r.swt))||0;
   const awtMed=median(scored.map(r=>r.awt))||0;
   const mx=Math.max(swtMed,awtMed)||1;
   // A–F grade by percentile of excess wait, relative to all scored routes
   const es=scored.filter(r=>r.ewt!=null).map(r=>r.ewt).sort((a,b)=>a-b);
   const q=f=>es[Math.min(es.length-1,Math.floor(f*es.length))];
-  const tA=q(.22),tB=q(.47),tC=q(.73),tD=q(.975);   // F = worst ~2.5% (genuinely rare)
+  const tA=q(.22),tB=q(.47),tC=q(.73),tD=q(.975);
   const gradeOf=e=> e==null?null : e<=tA?"A":e<=tB?"B":e<=tC?"C":e<=tD?"D":"F";
-  // ---- filters: borough + text search (grades stay relative to ALL NYC routes) ----
-  const inBoro=r=>_homeBoro==="all"||busClass(r.route_id)===_homeBoro;
-  const qs=_homeQ.trim().toLowerCase();
-  const match=r=>!qs||(r.route_id+" "+(r.long_name||"")).toLowerCase().includes(qs);
-  const scoredB=scored.filter(inBoro);
-  const dist={A:0,B:0,C:0,D:0,F:0}; scoredB.forEach(r=>{const g=gradeOf(r.ewt); if(g)dist[g]++;});
-  const sortDef=SORTS.find(s=>s.k===_homeSort)||SORTS[0];
-  const worst=[...scoredB].filter(r=>r.ewt!=null).sort(sortDef.f);
-  const shown=qs?worst.filter(match):worst.slice(0,_homeN);
-  // "The other end" = the OPPOSITE extreme of the active sort, so it updates with it.
-  // The schedule-faithfulness "best" view gets a frequency gate (a sparse express route
-  // that just matches its thin timetable isn't a 'good' bus to a rider).
-  const OTHER={
-    worst:{sub:"most reliable frequent routes · comes often, keeps its schedule", good:true,  gate:true},
-    best: {sub:"least reliable · for contrast",                                   good:false, gate:false},
-    wait: {sub:"shortest typical waits",                                          good:true,  gate:false},
-    freq: {sub:"least frequent routes · longest scheduled gaps",                  good:false, gate:false},
-    infreq:{sub:"most frequent routes",                                           good:true,  gate:false},
-    bunch:{sub:"steadiest routes · least bunching",                               good:true,  gate:false},
-  };
-  const om=OTHER[_homeSort]||OTHER.worst;
-  let otherPool=scoredB.filter(r=>r.ewt!=null);
-  if(om.gate) otherPool=otherPool.filter(r=>r.sched_mean_hw && r.sched_mean_hw<=12);
-  const best=[...otherPool].sort((a,b)=>sortDef.f(b,a)).slice(0,6);   // reverse of current sort
-  const bestCards=best.length?best.map(r=>`<div class="bestcard" data-route="${r.route_id}" style="border-top-color:${om.good?'var(--good)':'var(--bad)'}">
-      <div class="besttop">${bullet(r.route_id)}<span class="grade g-${gradeOf(r.ewt)}" style="font-size:19px">${gradeOf(r.ewt)}</span></div>
-      <div class="bestnm">${r.long_name||""}</div>
-      <div class="num" style="font-size:12.5px;color:var(--muted)">${r.awt.toFixed(0)} min typical · ${r.ewt>0?"+":""}${r.ewt.toFixed(1)} excess · every ${r.sched_mean_hw!=null?r.sched_mean_hw.toFixed(0):"?"}m</div></div>`).join("")
-    :`<div class="source" style="padding:14px 0">Not enough routes here.</div>`;
-  const rows=shown.length?shown.map((r,i)=>{ const g=gradeOf(r.ewt);
+  // short teaser list: the ten worst by excess wait (full table lives on Routes)
+  const worst=[...scored].filter(r=>r.ewt!=null).sort((a,b)=>b.ewt-a.ewt);
+  const topRows=worst.slice(0,10).map((r,i)=>{ const g=gradeOf(r.ewt);
     return `<tr data-route="${r.route_id}">
       <td class="l rk">${i+1}</td>
       <td class="l bcell">${bullet(r.route_id)}</td>
       <td class="l rt">${r.long_name||""}</td>
       <td class="gcell grade g-${g}">${g}</td>
-      <td class="num sec">${r.sched_mean_hw!=null?r.sched_mean_hw.toFixed(0)+"m":"—"}</td>
       <td class="num pw">${r.awt.toFixed(0)}<span class="u">min</span></td>
-      <td class="num ex" style="color:${r.ewt>tC?'var(--bad)':(r.ewt<=0?'var(--good)':'var(--txt)')}">${r.ewt>0?"+":""}${r.ewt.toFixed(1)}</td>
-      <td class="num sec">${(r.avg_cv*100).toFixed(0)}%</td></tr>`; }).join("")
-    :`<tr><td colspan="8" class="l muted" style="padding:16px">No routes match "${_homeQ}"${_homeBoro!=="all"?" in "+BOROS.find(b=>b.k===_homeBoro).n:""}.</td></tr>`;
-  const distStrip=["A","B","C","D","F"].map(g=>`<span class="grade g-${g}" style="font-size:14px">${g}</span><span class="mono" style="font-size:12px;color:var(--muted)"> ${dist[g]}</span>`).join('<span style="color:var(--line);margin:0 9px">/</span>');
-  const boroName=_homeBoro==="all"?"Citywide":BOROS.find(b=>b.k===_homeBoro).n;
-  const sortOpts=SORTS.map(s=>`<option value="${s.k}" ${_homeSort===s.k?'selected':''}>${s.n}</option>`).join("");
-  const boroOpts=BOROS.map(b=>`<option value="${b.k}" ${_homeBoro===b.k?'selected':''}>${b.n}</option>`).join("");
-  const filterbar=`<div class="filterbar">
-      <div class="fctrls">
-        <label class="fsel">Sort<select id="homeSortSel">${sortOpts}</select></label>
-        <label class="fsel">Borough<select id="homeBoroSel">${boroOpts}</select></label>
-      </div>
-      <input id="homeSearch" class="fsearch" placeholder="filter routes…" value="${_homeQ.replace(/"/g,'&quot;')}" autocomplete="off"></div>`;
+      <td class="num ex" style="color:${r.ewt>tC?'var(--bad)':(r.ewt<=0?'var(--good)':'var(--txt)')}">${r.ewt>0?"+":""}${r.ewt.toFixed(1)}</td></tr>`; }).join("");
+  const DOORS=[
+    {go:"yourbus",h:"Your bus",p:"Type any route for a plain verdict — your real wait, and how it stacks up against the schedule.",cta:"Look up a route →"},
+    {go:"map",    h:"The map",  p:"Every stop in the city, coloured by how long you actually wait there.",cta:"Open the map →"},
+    {go:"predict",h:"The week ahead",p:"How long you'll be waiting over the next seven days, rebuilt daily.",cta:"See the forecast →"},
+  ];
+  const doorCards=DOORS.map(d=>`<a class="door" data-go="${d.go}">
+      <div class="doorh">${d.h}</div><p>${d.p}</p><span class="doorgo">${d.cta}</span></a>`).join("");
   body.innerHTML=`
     <div class="lead">
       <div class="leadwrap">
        <div class="leadmain">
         <div class="folio">
-          <span class="kicker">Bus Index · how long NYC buses really make you wait</span>
+          <span class="kicker">An independent project · not affiliated with the MTA</span>
           <span class="kicker r">New York City · ${S.days} days on record</span>
         </div>
         <hr class="folrule">
-        <h1 class="hed">The timetable implies a ${Math.round(swtMed)}-minute wait.<br>You wait ${Math.round(awtMed)}.</h1>
-        <p class="purpose"><b>Bus Index measures how long NYC buses really make you wait.</b> Look up your route, find the worst stops near you, and grade every line against the schedule it's meant to keep — from ${fmt(T.rows)} real GPS readings, not the printed timetable.</p>
-        <div class="svblock">
-          <div class="kicker" style="margin-bottom:9px">Typical wait · citywide median</div>
-          <div class="svchart">
-            <div class="svrow"><div class="svlbl">Timetable</div>
-              <div class="svbar"><div class="svfill sched" style="width:${Math.max(16,100*swtMed/mx)}%">${swtMed.toFixed(1)} min</div></div></div>
-            <div class="svrow"><div class="svlbl">Reality</div>
-              <div class="svbar"><div class="svfill actual" style="width:${Math.max(16,100*awtMed/mx)}%">${awtMed.toFixed(1)} min</div></div></div>
-          </div>
-          <p class="whyline">Buses arrive in clumps, so the gap you actually hit runs about <b>double</b> the timetable. That gap is the story.</p>
-          <div class="source">Source: MTA Bus Time, ${S.days} days to Dec 2026. Wait = (headway÷2)(1+CV²).</div>
+        <h1 class="hed">How long does your bus<br>really make you wait?</h1>
+        <p class="purpose"><b>Bus Index measures the real wait on every NYC bus.</b> I recorded every bus in the city for ${S.days} days — ${fmt(T.rows)} GPS readings — to find the wait riders actually get, not the one the schedule promises.</p>
+        <div class="homefind">
+          <input id="homeSearch2" class="search" placeholder="Look up your bus — M15, Bx12, Q58…" list="homeRouteList" autocomplete="off">
+          <button class="abtn homego" id="homeGo">Look it up →</button>
         </div>
+        <datalist id="homeRouteList">${DATA.routes.map(r=>`<option value="${r.route_id}">${r.long_name||""}</option>`).join("")}</datalist>
        </div>
        <figure class="leadphoto">
         <img src="${BUS_PHOTO}" alt="An MTA express bus in Midtown Manhattan at dusk">
@@ -1593,47 +1573,39 @@ function renderHome(){
     </div>
     <hr class="rule">
     <div class="league">
-      <div class="lghead"><h2>Every NYC bus route, ranked</h2>
-        <span class="source" style="margin:0">${sortDef.n.toLowerCase()} first · graded A–F</span></div>
-      <p class="whyline" style="margin:3px 0 11px;font-size:13px">Every coloured tag is a <b>bus route</b> — <b>Bx12</b> is a Bronx bus, <b>M15</b> a Manhattan one, <b>Q58</b> a Queens one. <b>Grade A</b> keeps its schedule; <b>F</b> means you wait far longer than promised.</p>
-      ${filterbar}
-      <div class="source" style="margin:2px 0 6px">${boroName} spread: ${distStrip} · ${scoredB.length} routes</div>
-      <table class="lg"><thead><tr>
-        <th class="l">#</th><th class="l">Route</th><th class="l">Line</th><th>Grade</th>
-        <th title="scheduled minutes between buses">Sched</th>
-        <th>Typical&nbsp;wait</th><th>Excess</th><th>Bunching</th></tr></thead>
-      <tbody>${rows}</tbody></table>
-      <div class="lgfoot">
-        <button class="lgmore" id="homeMore">${qs?"Clear search":(_homeN<worst.length?"Show more ↓":"Full ranked table in Routes →")}</button>
-        <span class="source" style="margin:0">Grades are relative to all ${scored.length} scored NYC routes. Click a row to map it.</span></div>
+      <div class="kicker" style="margin-bottom:10px">The gap, citywide</div>
+      <h2 class="hooknum">The timetable implies a ${Math.round(swtMed)}-minute wait. You wait ${Math.round(awtMed)}.</h2>
+      <div class="svchart" style="max-width:560px">
+        <div class="svrow"><div class="svlbl">Timetable</div>
+          <div class="svbar"><div class="svfill sched" style="width:${Math.max(16,100*swtMed/mx)}%">${swtMed.toFixed(1)} min</div></div></div>
+        <div class="svrow"><div class="svlbl">Reality</div>
+          <div class="svbar"><div class="svfill actual" style="width:${Math.max(16,100*awtMed/mx)}%">${awtMed.toFixed(1)} min</div></div></div>
+      </div>
+      <p class="whyline" style="max-width:60ch">Buses arrive in clumps, so the gap you actually hit runs about <b>double</b> the timetable. Checked against the MTA's own published figures — it holds up (<a class="lk" data-go="methods" style="color:var(--accent);cursor:pointer">how it's measured</a>).</p>
     </div>
     <hr class="rule">
     <div class="league">
-      <div class="lghead"><h2>The other end</h2>
-        <span class="source" style="margin:0">${om.sub}</span></div>
-      <div class="bestgrid">${bestCards}</div>
+      <div class="homedoors">${doorCards}</div>
     </div>
     <hr class="rule">
-    <div class="league"><p class="deck" style="max-width:66ch;font-size:16px;margin:0">This isn't a guess. The metric is checked against the MTA's own
-      published wait figures and holds up (see <a class="lk" data-go="methods" style="color:var(--accent);cursor:pointer">Methods</a>).
-      Look up <a class="lk" data-go="yourbus" style="color:var(--accent);cursor:pointer">your own bus</a>, or see where it breaks on the
-      <a class="lk" data-go="map" style="color:var(--accent);cursor:pointer">map</a>.</p></div>
+    <div class="league">
+      <div class="lghead"><h2>The ten worst buses</h2>
+        <span class="source" style="margin:0">most extra wait vs schedule · graded A–F</span></div>
+      <table class="lg lghome"><thead><tr>
+        <th class="l">#</th><th class="l">Route</th><th class="l">Line</th><th>Grade</th>
+        <th>Typical&nbsp;wait</th><th>Excess</th></tr></thead>
+      <tbody>${topRows}</tbody></table>
+      <div class="lgfoot">
+        <button class="lgmore" data-go="routes">Browse all ${scored.length} routes →</button>
+        <span class="source" style="margin:0">Grades relative to every scored NYC route. Tap a row to see it on the map.</span></div>
+    </div>
     <div style="height:30px"></div>`;
   body.querySelectorAll("table.lg tbody tr[data-route]").forEach(tr=>tr.addEventListener("click",()=>focusRoute(tr.dataset.route)));
-  body.querySelectorAll(".bestcard").forEach(c=>c.addEventListener("click",()=>focusRoute(c.dataset.route)));
-  body.querySelectorAll(".lk").forEach(a=>a.addEventListener("click",()=>setPage(a.dataset.go)));
-  const ss=document.getElementById("homeSortSel");
-  if(ss)ss.addEventListener("change",()=>{_homeSort=ss.value;_homeN=14;_homeFocus=false;renderHome();});
-  const bs=document.getElementById("homeBoroSel");
-  if(bs)bs.addEventListener("change",()=>{_homeBoro=bs.value;_homeN=14;_homeFocus=false;renderHome();});
-  const si=document.getElementById("homeSearch");
-  if(si){ si.addEventListener("input",()=>{_homeQ=si.value;_homeFocus=true;renderHome();});
-    if(_homeFocus){si.focus();si.setSelectionRange(si.value.length,si.value.length);} }
-  const mb=document.getElementById("homeMore");
-  if(mb)mb.addEventListener("click",()=>{
-    if(qs){_homeQ="";_homeFocus=false;renderHome();}
-    else if(_homeN<worst.length){_homeN=Math.min(_homeN+16,worst.length);renderHome();}
-    else setPage("routes"); });
+  body.querySelectorAll("[data-go]").forEach(a=>a.addEventListener("click",()=>setPage(a.dataset.go)));
+  const hs=document.getElementById("homeSearch2"), hg=document.getElementById("homeGo");
+  const goHome=()=>{const v=(hs&&hs.value||"").trim(); if(!v)return; goYourbus(v.toUpperCase());};
+  if(hg)hg.addEventListener("click",goHome);
+  if(hs)hs.addEventListener("keydown",e=>{if(e.key==="Enter")goHome();});
 }
 
 /* ===================== Your Bus (search → one route's verdict) ===================== */
