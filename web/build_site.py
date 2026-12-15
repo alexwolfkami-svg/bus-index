@@ -91,9 +91,9 @@ TEMPLATE = r"""<!DOCTYPE html>
   /* light: muted paper tint, dialled DOWN from the old eye-searing brightness */
   #map .leaflet-tile-pane{filter:sepia(.30) saturate(.58) brightness(.90) contrast(.90) hue-rotate(-6deg)}
   :root[data-theme="dark"] #map .leaflet-tile-pane{filter:saturate(.7) brightness(.82) contrast(1.04) sepia(.16) hue-rotate(-6deg)}
-  #legend{position:absolute;left:14px;bottom:16px;z-index:1000;background:var(--panel);
-    border:1px solid var(--line);border-radius:12px;padding:10px 12px;font-size:11px;color:var(--muted);
-    backdrop-filter:blur(8px);box-shadow:var(--card-shadow)}
+  #legend{position:absolute;left:14px;bottom:16px;z-index:1000;background:var(--panel-solid);
+    border:1px solid var(--line);border-radius:10px;padding:12px 14px;font-size:12.5px;color:var(--muted);
+    backdrop-filter:blur(8px);box-shadow:0 6px 22px #00000026}
   #legend .bar{height:9px;width:200px;border-radius:5px;margin:5px 0;
     background:linear-gradient(90deg,var(--good),var(--mid),var(--bad))}
   #legend .waitbar{background:linear-gradient(90deg,rgb(26,176,110),rgb(90,165,95),rgb(150,150,96),rgb(209,141,47),rgb(221,68,62))}
@@ -653,6 +653,17 @@ TEMPLATE = r"""<!DOCTYPE html>
   .findings li,.rwrap,.ybstop,.valband{box-shadow:none}
   #panel{box-shadow:0 10px 30px #00000014;border-radius:4px}
   .abtn,.search,select,.stat,.rwrap,.ybcard,.findings li{border-radius:3px}
+  /* ===== pull headers out of the monotone: accent-coloured section heads + eyebrows ===== */
+  .fp-inner h2,.about h3,.lghead h2{color:var(--accent)}
+  .eyebrow{color:var(--accent)!important}
+  /* a hairline accent tick before each content section head, so the eye catches structure */
+  .fp-inner h2{border-left:3px solid var(--accent);padding-left:11px;margin-left:-14px}
+  /* stat-card numbers: give the headline stat on each page real colour */
+  .stat.hl .big{color:var(--accent)}
+  /* routes table: borough-tinted bullet + line name stacked, so it isn't a grey wall */
+  .rbull{display:inline-block;margin-bottom:4px}
+  #rrows .rlong{display:block;color:var(--muted);font-weight:500;font-size:12.5px}
+  #rrows td{font-size:14px}
 </style>
 <!--ANALYTICS-->
 </head>
@@ -840,7 +851,7 @@ function stopSev(s){const v=stopVal(s); if(v==null||!isFinite(v))return null;
    the whole city runs slow, so an absolute "orange+" cutoff would still carpet the map. */
 let _sevSorted=[];
 function pctVal(p){ if(!_sevSorted.length)return Infinity; return _sevSorted[Math.min(_sevSorted.length-1,Math.floor(p*_sevSorted.length))]; }
-function minSevForZoom(z){ if(z>=14)return -1; return pctVal(z>=13?0.45 : z>=12?0.72 : 0.90); } // city view = worst ~10%
+function minSevForZoom(z){ if(z>=15)return -1; return pctVal(z>=14?0.55 : z>=13?0.78 : z>=12?0.90 : 0.96); } // city view = worst ~4%, fills in as you zoom
 function stopShown(sev,z){ const m=minSevForZoom(z); if(m<0)return true; return sev!=null && sev>=m; }
 let curStops=null, focusSet=null, _focusing=false;
 function drawStops(list,focus){
@@ -1004,10 +1015,10 @@ function mapChrome(){
   const wait = mapMetric==="wait";
   const vbadge = VAL ? `<span class="valok" title="Checked route-by-route against the MTA's own published wait data from 2017–2019 (the most recent it has released; ${VAL.n} routes, data.ny.gov): rank correlation +${VAL.wait_spearman}, still +0.50 after accounting for how often each route runs. Route-level reliability is broadly stable year to year, so the cross-year check is informative."><i>✓</i> consistent with MTA data</span>` : "";
   legend.innerHTML = (wait
-    ? `<div style="font-weight:700;color:var(--txt);margin-bottom:3px">Key — what the colours mean</div>
+    ? `<div style="font-family:var(--mono);font-weight:700;color:var(--accent);margin-bottom:5px;font-size:12px;letter-spacing:.06em;text-transform:uppercase">▸ Key — what the colours mean</div>
        <div>Each dot is a <b style="color:var(--txt)">bus stop</b>, coloured by the <b style="color:var(--txt)">typical wait</b> there.</div>
        <div class="bar waitbar"></div><div class="ends"><span>short</span><span>~7</span><span>~13</span><span>20+ min</span></div>`
-    : `<div style="font-weight:700;color:var(--txt);margin-bottom:3px">Key — what the colours mean</div>
+    : `<div style="font-family:var(--mono);font-weight:700;color:var(--accent);margin-bottom:5px;font-size:12px;letter-spacing:.06em;text-transform:uppercase">▸ Key — what the colours mean</div>
        <div>Each dot is a <b style="color:var(--txt)">bus stop</b>, coloured by <b style="color:var(--txt)">excess wait</b> — extra minutes beyond the schedule.</div>
        <div class="bar"></div><div class="ends"><span>on time</span><span>+3</span><span>+6</span><span>+10 min</span></div>
        <div style="margin-top:6px;opacity:.7"><span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:#30291c;margin-right:6px"></span>no published schedule</div>`)
@@ -1286,7 +1297,7 @@ function renderRoutes(){
   document.getElementById("rrows").innerHTML=shown.map((x,i)=>{const r=x.r,m=x.m;
     return`<tr data-route="${r.route_id}">
       <td class="l muted rnum">${i+1}</td>
-      <td class="l"><span class="route">${r.route_id}</span>${r.long_name?`<br><span class="rlong">${r.long_name}</span>`:""}</td>
+      <td class="l"><span class="rbull">${bullet(r.route_id)}</span>${r.long_name?`<span class="rlong">${r.long_name}</span>`:""}</td>
       <td class="l"><span class="score ${hasEwt(m.e)?'':'nd'}" style="background:${colRouteE(m.e)}">${hasEwt(m.e)?"+"+m.e.toFixed(1)+" min":"—"}</span>${(r.sched_mean_hw>INFREQ_HW)?`<span class="infq" title="Scheduled roughly every ${r.sched_mean_hw.toFixed(0)} min — infrequent. Many riders time their arrival to the timetable, so the excess wait here is an upper bound, not a literal wait.">▲ upper bound</span>`:""}</td>
       <td class="l">${gapBar(m.sh,m.oh)}</td>
       <td>${(m.cv*100).toFixed(0)}%</td>
@@ -1611,7 +1622,7 @@ function renderHome(){
 }
 
 /* ===================== Your Bus (search → one route's verdict) ===================== */
-let _stopName=null, _routeStops=null, _ybGo=null;
+let _stopName=null, _routeStops=null, _ybGo=null, _ybExpanded=false;
 function buildBusIndex(){
   if(_stopName) return;
   _stopName={}; (DATA.stops_geo||[]).forEach(s=>{_stopName[s.stop_id]=s.name;});
@@ -1835,9 +1846,10 @@ function ybShow(r, awts){
       ${svBars}
       <p class="ybverdict">${verdict}</p>
       <div class="ybmeta">${thin?`<span class="samp thin">based on ${kfmt(r.n_headways)} arrivals — thinner sample, read as approximate</span>`:`based on <b>${kfmt(r.n_headways)}</b> recorded arrivals`}</div>
-      ${dirSplit}
-      ${tod}
-      ${stopList}
+      ${(dirSplit||tod||stopList)?`<details class="deepdive"${_ybExpanded?" open":""}>
+        <summary><span class="dd-open">Show the full breakdown — direction, time of day, worst stops ↓</span><span class="dd-close">Hide the breakdown ↑</span></summary>
+        <div class="dd-body">${dirSplit}${tod}${stopList}</div>
+      </details>`:""}
       <div class="ybvsbar">
         <span class="muted">Compare the ${r.route_id} with</span>
         <input id="ybVs" class="search ybvsinput" list="ybList" placeholder="another route…" autocomplete="off">
@@ -1845,6 +1857,7 @@ function ybShow(r, awts){
       <p class="obsnote">These are bus-arrival patterns, not counts of riders. A stop with few buses has a smaller, noisier sample. See <a id="ybMethods" style="color:var(--accent);cursor:pointer">Methods</a>.</p>
     </div>`;
   const m=document.getElementById("ybMethods"); if(m)m.addEventListener("click",()=>setPage("methods"));
+  const dd=rep.querySelector("details.deepdive"); if(dd)dd.addEventListener("toggle",()=>{_ybExpanded=dd.open;});
   const sh=document.getElementById("ybShare");
   if(sh)sh.addEventListener("click",()=>{
     const url=location.href;
