@@ -245,12 +245,9 @@ sudo systemctl daemon-reload
 sudo systemctl enable --now busawful-recorder
 journalctl -u busawful-recorder -f      # watch it collect; Ctrl-C to stop watching
 ```
-That's it — it now records 24/7 and restarts itself on reboot or error.
-
-> **Note:** the repo clone is the *bus-index* static-site repo. If that repo does
-> not contain the `busawful/` Python package + `requirements.txt`, push the full
-> project to a private repo and clone that instead (the data/ and .env never get
-> committed — they're gitignored).
+That's it — it now records 24/7 and restarts itself on reboot or error. (The repo
+already contains the full `busawful/` package, `requirements.txt`, and `refresh.sh`;
+your key and recorded data stay local to the VM — both are gitignored.)
 
 ### Part 2 — nightly recompute + deploy on the VM (optional; unsticks the counters)
 
