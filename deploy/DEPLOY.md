@@ -200,3 +200,79 @@ These functions are already in the repo but **dormant** — the default build
    and pulls from `/api/live`; if the feed hiccups it shows a friendly retry note.
 
 To turn it back off, drop `--live-proxy` from the build command and redeploy.
+
+---
+
+## Always-on collection on a free cloud VM (Oracle Cloud "Always Free")
+
+The recorder needs to run 24/7, which a laptop can't. Oracle Cloud's Always-Free
+tier gives a VM that stays on forever at $0. Because the recorder now stores only
+`vehicle_positions` (~50 MB/day), it fits easily. Two parts: **(1)** run the
+recorder (fixes coverage); **(2)** optionally run the nightly recompute + deploy
+on the VM too, which also unsticks the pings/days/date counters and retires your
+Mac from the loop entirely.
+
+### Part 1 — the recorder (the important part)
+
+**A. Create the VM (in your browser — only you can do this):**
+1. Sign up at https://cloud.oracle.com → "Always Free". (A card is required for
+   identity verification; Always-Free resources are never charged.)
+2. Create a Compute instance: image **Ubuntu 22.04/24.04**, shape **Ampere A1
+   (Always Free eligible)** — even 1 OCPU / 6 GB is plenty. Download/keep the SSH
+   key it gives you. Note the instance's **public IP**.
+
+**B. Set it up (SSH from your Mac Terminal — replace IP and key path):**
+```bash
+ssh -i ~/path/to/your-oracle-key ubuntu@YOUR_VM_PUBLIC_IP
+```
+Then on the VM:
+```bash
+sudo apt-get update && sudo apt-get install -y python3-venv python3-pip git
+git clone https://github.com/alexwolfkami-svg/bus-index.git ~/busawful
+cd ~/busawful
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+```
+Create `~/busawful/.env` with your MTA key (type it here; never commit it):
+```bash
+echo 'MTA_BUS_API_KEY=YOUR_MTA_KEY_HERE' > ~/busawful/.env
+chmod 600 ~/busawful/.env
+```
+Install and start the recorder as a service:
+```bash
+sudo cp deploy/busawful-recorder.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now busawful-recorder
+journalctl -u busawful-recorder -f      # watch it collect; Ctrl-C to stop watching
+```
+That's it — it now records 24/7 and restarts itself on reboot or error.
+
+> **Note:** the repo clone is the *bus-index* static-site repo. If that repo does
+> not contain the `busawful/` Python package + `requirements.txt`, push the full
+> project to a private repo and clone that instead (the data/ and .env never get
+> committed — they're gitignored).
+
+### Part 2 — nightly recompute + deploy on the VM (optional; unsticks the counters)
+
+This makes pings/days/date advance automatically and frees your Mac completely.
+
+1. **Schedule baseline data** (one-time) — `compute_index.py` needs the static
+   GTFS; download it per the header of `metric/compute_index.py` into `data/gtfs/`.
+2. **Let the VM push to GitHub** — create a GitHub Personal Access Token (repo
+   scope) and store it once:
+   ```bash
+   git config --global credential.helper store
+   # the first push will prompt for username + the token; it's saved after that
+   ```
+3. **Cron the full refresh** (runs 05:40 daily, recomputes everything + pushes →
+   Cloudflare redeploys):
+   ```bash
+   crontab -e
+   # add this line:
+   40 5 * * *  cd ~/busawful && PY=.venv/bin/python ./refresh.sh --full >> logs/refresh.log 2>&1
+   ```
+   A server is always on, so unlike the Mac this actually fires every night.
+
+Once Part 2 runs, you can unload the Mac's launchd jobs
+(`com.busawful.recorder`, `com.busawful.refresh`, `com.busawful.refresh-full`)
+and stop worrying about keeping the laptop awake.

@@ -1,31 +1,28 @@
-# systemd unit for the busawful recorder.
+# Bus Index recorder — always-on collection of MTA vehicle positions.
+# For a Linux host (e.g. an Oracle Cloud Always-Free VM). A server never sleeps,
+# so no caffeinate is needed. Install with:
 #
-# Install (Linux):
 #   sudo cp deploy/busawful-recorder.service /etc/systemd/system/
-#   # edit User/WorkingDirectory/ExecStart paths below to match your install
 #   sudo systemctl daemon-reload
 #   sudo systemctl enable --now busawful-recorder
-#   journalctl -u busawful-recorder -f     # follow logs
+#   systemctl status busawful-recorder        # check it's running
+#   journalctl -u busawful-recorder -f        # follow the log
 #
-# The recorder handles SIGTERM gracefully (flushes its buffer), so a normal
-# `systemctl stop` will not lose the in-memory snapshot.
+# Adjust User= and the paths if you cloned somewhere other than /home/ubuntu/busawful.
 
 [Unit]
-Description=busawful — NYC bus GTFS-realtime recorder
+Description=Bus Index recorder (MTA vehicle positions)
 After=network-online.target
 Wants=network-online.target
 
 [Service]
 Type=simple
-User=busawful
-WorkingDirectory=/opt/busawful
-# Use the venv's python so dependencies resolve.
-ExecStart=/opt/busawful/.venv/bin/python -m busawful.recorder
-Restart=on-failure
+User=ubuntu
+WorkingDirectory=/home/ubuntu/busawful
+EnvironmentFile=/home/ubuntu/busawful/.env
+ExecStart=/home/ubuntu/busawful/.venv/bin/python -m busawful.recorder
+Restart=always
 RestartSec=10
-# Give the graceful flush time to complete before SIGKILL.
-TimeoutStopSec=30
-KillSignal=SIGTERM
 
 [Install]
 WantedBy=multi-user.target
