@@ -3,7 +3,7 @@
   "window": "2026-08-12..2026-12-13 (weekdays)",
   "weather_source": "Open-Meteo historical archive",
   "panel_routes": 1,
-  "weekdays": 103,
+  "weekdays": 107,
   "controls": "linear time trend, log(daily coverage), day-of-week",
   "method": "residualize daily median wait AND the weather variable on controls, then correlate",
   "tests": {
