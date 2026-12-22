@@ -81,21 +81,40 @@ def load_gtfs(con):
         trim(start_date) AS a, trim(end_date) AS b FROM {rd('calendar')}""")
     con.execute(f"""CREATE OR REPLACE TABLE cald AS SELECT split_part(filename,'/',-2) AS f, trim(service_id) AS s,
         trim(date) AS d, trim(exception_type) AS e FROM {rd('calendar_dates')}""")
-    con.execute(f"""CREATE OR REPLACE TABLE trips AS SELECT split_part(filename,'/',-2) AS f, trim(trip_id) AS trip,
+    con.execute(f"""CREATE OR REPLACE TABLE trips_all AS SELECT split_part(filename,'/',-2) AS f, trim(trip_id) AS trip,
         trim(route_id) AS r, TRY_CAST(trim(direction_id) AS INT) AS d, trim(service_id) AS s FROM {rd('trips')}""")
     sec = "+".join(f"CAST(split_part(trim(arrival_time),':',{i}) AS INT)*{m}" for i, m in ((1, 3600), (2, 60), (3, 1)))
     con.execute(f"""CREATE OR REPLACE TABLE st AS
         SELECT split_part(filename,'/',-2) AS f, trim(trip_id) AS trip, trim(stop_id) AS stop,
                CAST(stop_sequence AS INT) AS q, {sec} AS sec FROM {rd('stop_times')}
         QUALIFY row_number() OVER (PARTITION BY filename, trip_id, stop_id ORDER BY CAST(stop_sequence AS INT)) = 1""")
+    con.execute("""CREATE OR REPLACE TABLE feeds AS SELECT f, split_part(f,'@',1) AS boro, min(a) AS a, max(b) AS b
+        FROM (SELECT f, a, b FROM cal UNION ALL SELECT f, d, d FROM cald WHERE e='1') GROUP BY f""")
+
+
+def expired(con, day: dt.date):
+    """Boroughs whose newest timetable on disk ends before this date."""
+    return [b for (b,) in con.execute("SELECT boro FROM feeds GROUP BY boro HAVING max(b) < ? ORDER BY 1",
+                                      [day.strftime("%Y%m%d")]).fetchall()]
 
 
 def active_services(con, day: dt.date):
+    """Sets `trips` and `svc` to what ran on this date. Several timetables per borough can sit in
+    data/gtfs (bronx, bronx@20270103-ab12cd, ...). Exactly one per borough is used for a date: the
+    newest. Adding them together is what once made waits look double the timetable. A timetable's
+    first day can hold only a few late-night trips, so a newer one takes over once it has at least
+    half as many trips as the other."""
     ymd = day.strftime("%Y%m%d")
     con.execute(f"""CREATE OR REPLACE TABLE svc AS
         SELECT f, s FROM cal WHERE dows[{day.isoweekday()}]='1' AND '{ymd}' BETWEEN a AND b
           AND NOT EXISTS (SELECT 1 FROM cald x WHERE x.f=cal.f AND x.s=cal.s AND x.d='{ymd}' AND x.e='2')
         UNION SELECT f, s FROM cald WHERE d='{ymd}' AND e='1'""")
+    con.execute("""CREATE OR REPLACE TABLE feed AS
+        WITH n AS (SELECT boro, f, a, count(*) AS n FROM trips_all JOIN svc USING (f, s) JOIN feeds USING (f) GROUP BY ALL)
+        SELECT f FROM (SELECT *, max(n) OVER (PARTITION BY boro) AS top FROM n) WHERE n >= 0.5*top
+        QUALIFY row_number() OVER (PARTITION BY boro ORDER BY a DESC, f DESC) = 1""")
+    con.execute("DELETE FROM svc WHERE f NOT IN (SELECT f FROM feed)")
+    con.execute("CREATE OR REPLACE TEMP VIEW trips AS SELECT * FROM trips_all SEMI JOIN feed USING (f)")
     return con.execute("SELECT count(*) FROM svc").fetchone()[0]
 
 
@@ -120,6 +139,8 @@ def process(con, day: dt.date) -> str:
     ymd = day.strftime("%Y%m%d")
     if not active_services(con, day):
         return "no timetable on disk for this date"
+    if expired(con, day):        # leave the day unmeasured; it is retried once the new timetable arrives
+        return f"timetable expired for {', '.join(expired(con, day))}"
     start = dt.datetime.combine(day, dt.time(0), NY).timestamp()
     end = start + 30 * 3600
     nseg = con.execute("SELECT count(*) FROM seg WHERE b > ? AND a < ?", [start, end]).fetchone()[0]

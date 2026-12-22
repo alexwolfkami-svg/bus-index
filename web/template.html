@@ -108,7 +108,7 @@ main{position:absolute;inset:58px 0 0;overflow:auto}
 .hero .find{margin-top:24px}
 figure{margin:0;display:flex;flex-direction:column}
 figure img{width:100%;flex:1;min-height:0;height:260px;object-fit:cover;object-position:52% 38%;border-radius:3px}
-figcaption{color:var(--muted);font-size:12.5px;margin-top:6px}
+figcaption{color:var(--muted);font-size:13px;margin-top:6px}
 .hook{font-size:clamp(27px,3.8vw,40px)!important;color:var(--txt)!important}
 .hook em{font-style:normal;color:var(--bad)}
 .doors{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
@@ -138,7 +138,7 @@ td .who a{color:inherit;text-decoration:none}
 .key span{padding:5px 9px;font-size:13px;font-weight:700;border-radius:3px;white-space:nowrap}
 .strip{display:flex;gap:3px}
 .strip span{width:34px;padding:5px 0;border-radius:3px;text-align:center;font-weight:700;font-size:13.5px}
-.striphead{display:flex;gap:3px;font-weight:600;font-size:12.5px;color:var(--muted)}
+.striphead{display:flex;gap:3px;font-weight:600;font-size:13px;color:var(--muted)}
 .striphead span{width:34px;text-align:center}
 
 .bar{display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;margin-top:20px}
@@ -243,7 +243,7 @@ footer{display:flex;justify-content:space-between;gap:14px;flex-wrap:wrap;align-
   .week{border-spacing:2px}
   .week th:first-child{width:62px;font-size:13px}
   .week th{font-size:13px;padding:2px 0}
-  .week th small{font-size:11px;overflow-wrap:anywhere}
+  .week th small{font-size:13px}.week th .mo{display:none}
   .week td{font-size:16px;height:46px}
   .bigwait b{font-size:68px}
   .bigwait{flex-wrap:nowrap;align-items:center}
@@ -266,7 +266,7 @@ footer{display:flex;justify-content:space-between;gap:14px;flex-wrap:wrap;align-
   #legend{left:10px;right:10px;top:10px;bottom:auto;max-width:none;padding:9px 11px}
   #legend h2{font-size:14px;margin-bottom:6px}
   #legend p{margin-top:6px;font-size:13px}
-  .key span{flex:1;text-align:center;padding:4px 2px;font-size:12px}
+  .key span{flex:1;text-align:center;padding:4px 0;font-size:13px;letter-spacing:-.01em}
   .leaflet-top.leaflet-left{display:none}
 }
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
@@ -484,7 +484,7 @@ function week(id){
       <div style="margin:18px 0 0">${findBox("ws","Your bus, like M15 or Bx12",rid(id))}</div>
       <div class="rhead" style="margin-top:26px">${tag(id,true)}<h2 style="font-size:22px">${line(byId[id]||{})}</h2></div>
       <p class="says" style="margin-top:14px">${flat?`This one is steady all week: about ${lo.v.toFixed(0)} to ${hi.v.toFixed(0)} minutes.`:`<span class="up">Best: ${at(lo,lod)}, about ${lo.v.toFixed(0)} min.</span><br><span class="dn">Worst: ${at(hi,hid)}, about ${hi.v.toFixed(0)} min.</span>`}</p>
-      <table class="week"><thead><tr><th><span class="sr">Time of day</span></th>${D.map(d=>`<th>${d.date===now?"Today":d.dow}<small>${+d.date.slice(5,7)}/${+d.date.slice(8)}</small></th>`).join("")}</tr></thead><tbody>
+      <table class="week"><thead><tr><th><span class="sr">Time of day</span></th>${D.map(d=>`<th>${d.date===now?"Today":d.dow}<small><span class="mo">${+d.date.slice(5,7)}/</span>${+d.date.slice(8)}</small></th>`).join("")}</tr></thead><tbody>
       ${P.map((p,i)=>`<tr><th scope="row" style="text-align:left;vertical-align:middle">${PSHORT[p]}</th>${grid.map((g,d)=>`<td class="w w${wc(g[i])}${!flat&&lo.p===i&&lod.includes(d)?" best":""}${!flat&&hi.p===i&&hid.includes(d)?" worst":""}">${g[i]==null?"–":g[i].toFixed(0)}</td>`).join("")}</tr>`).join("")}</tbody></table>
       <div style="margin-top:12px">${key()}</div>
       ${D.some(d=>d.note)?`<p class="sub" style="margin-top:14px">${D.filter(d=>d.note).map(d=>`<b>${d.dow} ${+d.date.slice(5,7)}/${+d.date.slice(8)}</b>: ${d.note}`).join(" · ")}</p>`:""}</section>

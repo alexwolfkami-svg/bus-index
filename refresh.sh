@@ -16,6 +16,9 @@ FULL="${1:-}"
 
 echo "[refresh] $(date '+%Y-%m-%d %H:%M')  mode=${FULL:-daily}"
 
+# 0. pick up a new MTA timetable if one is out (kept beside the old one, never replacing it)
+$PY metric/get_timetable.py || echo "[refresh] WARNING: timetable check failed; carrying on with the ones on disk."
+
 # 1. waits: new service days only, then roll every day up into the route index
 $PY metric/headways.py
 $PY metric/compute_index.py

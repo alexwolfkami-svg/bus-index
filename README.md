@@ -27,6 +27,7 @@ Methods page explains the fix.
 | Layer | What it does |
 |-------|--------------|
 | **Recorder** (`busawful/recorder.py`) | Polls the MTA Bus Time GTFS-realtime feed every 30s → zstd Parquet under `data/`. |
+| **Timetables** (`metric/get_timetable.py`) | Checks daily for a new MTA timetable and keeps it beside the old one. Each date is compared with the one timetable that ran that day. |
 | **Headways** (`metric/headways.py`) | Per day: finds unbroken stretches of recording, works out each bus's arrival at each stop, and measures the gaps. Does the same for that date's timetable over the same hours. Cached in `data/headways/`. |
 | **Metric** (`metric/compute_index.py`) | Rolls those days into a **typical wait** `sum(gap²) / (2 × sum(gap))` and **extra wait** (real minus timetable) per route and stop → `metric/out/route_index.json`. |
 | **Outlook** (`model/forecast_wait.py`) | Next 7 days: each date's own timetable wait plus the extra wait learned from past days. Backtested on held-out days. |

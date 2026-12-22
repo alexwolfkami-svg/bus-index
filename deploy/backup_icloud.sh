@@ -1,6 +1,7 @@
 #!/bin/bash
 # Copies the recordings to iCloud Drive: one .tar per finished day, plus the timetables and
 # the measured gaps. Safe to run again: days already copied are skipped.
+# Run it by hand: macOS doesn't let background jobs write to iCloud Drive.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 DEST="${1:-$HOME/Library/Mobile Documents/com~apple~CloudDocs/Bus Index backup}"
