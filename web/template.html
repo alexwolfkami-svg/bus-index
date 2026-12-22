@@ -339,7 +339,7 @@ function wireFind(id,go,more){
 const duel=(plan,real)=>{const m=Math.max(plan,real);return `<div class="duel"><div class="t"><span>Timetable</span><i style="width:${100*plan/m}%">${plan.toFixed(0)} min</i></div><div class="r"><span>Real wait</span><i style="width:${100*real/m}%">${real.toFixed(0)} min</i></div></div>`;};
 
 /* ---------- pages ---------- */
-const PAGES={home:["Home",home],bus:["Your Bus",bus],map:["Map",mapPage],routes:["Routes",routes],week:["Prediction",week],...(LIVE?{live:["Live",livePage]}:{}),methods:["Methods",methods]};
+const PAGES={home:["Home",home],bus:["Your Bus",bus],map:["Map",mapPage],routes:["Routes",routes],week:["Prediction",week],...(LIVE?{live:["Live",livePage]}:{}),methods:["Methods",methods],about:["About",about]};
 const ALIAS={yourbus:"bus",predict:"week",overview:"home"};
 $("#nav").innerHTML=Object.entries(PAGES).map(([k,p])=>`<a href="#${k}" data-p="${k}">${p[0]}</a>`).join("");
 $("#fresh").textContent=`Data through ${day(S.last)}`;
@@ -487,6 +487,19 @@ function week(id){
         ${F.rain?`<p>Rain isn't included. On ${F.rain.wet_days} wet days, waits were ${Math.abs(F.rain.pct)}% ${F.rain.pct>=0?"longer":"shorter"} than on dry ones, give or take ${(2*F.rain.se).toFixed(1)} points, ${Math.abs(F.rain.pct)>2*F.rain.se?"a real effect but a small one":"which is too small to tell apart from chance"}.</p>`:""}
         <p>Always guessing a route's overall average misses by ${B.average_mae.toFixed(1)} min. Outlook made ${day(F.generated_at.slice(0,10))}, using recordings through ${day(F.data_through)}.</p></div></details></section>`);
   wireFind("ws",x=>go("week/"+x));
+}
+
+/* ---------- about ---------- */
+function about(){
+  const b=byId.B61;
+  sheet(`<section class="prose"><h1>About the author</h1>
+    <p class="lede">I'm Alex, a high school student in New York City. I made Bus Index.</p>
+    <h3>Why buses</h3>
+    <p>I took the B61 to school. My worst experience was being late for an AP exam because two buses came back to back. When that happens, the wait before them is about twice as long, and the second bus doesn't help anyone.</p>
+    ${b?`<p>In my data, the timetable for the B61 works out to a ${b.swt.toFixed(1)} minute wait. The real one is ${b.awt.toFixed(1)}. <a href="#bus/B61">See the B61</a></p>`:""}
+    <p>The subway has subway.fyi, and I wanted something like it for buses. I also wanted to know if I could measure this from scratch, with no access to MTA systems, and get close to the MTA's own numbers. I used Claude, an AI tool, to help write the code. <a href="#methods">How I measured it</a></p>
+    <h3>Outside of this</h3>
+    <p>I love working on the news network and hanging out with friends.</p></section>`);
 }
 
 /* ---------- methods ---------- */
