@@ -111,7 +111,8 @@ figure img{width:100%;flex:1;min-height:0;height:260px;object-fit:cover;object-p
 figcaption{color:var(--muted);font-size:13px;margin-top:6px}
 .hook{font-size:clamp(27px,3.8vw,40px)!important;color:var(--txt)!important}
 .hook em{font-style:normal;color:var(--bad)}
-.doors{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
+.doors{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:16px}
+@media(min-width:761px) and (max-width:1000px){.doors{grid-template-columns:1fr 1fr}}
 .door{display:block;padding:18px;background:var(--card);border:1px solid var(--line);border-top:4px solid var(--accent);border-radius:4px;color:var(--txt);text-decoration:none}
 .door:hover{border-color:var(--accent)}
 .door b{display:block;font:600 23px/1.2 var(--serif);color:var(--accent);margin-bottom:4px}
@@ -381,6 +382,7 @@ function home(){
     ${duel(PLAN,WAIT)}
     <p class="sub" style="margin-top:14px;max-width:60ch">That's the typical route on a weekday, if you walk up without checking the time. Buses bunch together, which leaves long gaps behind them. <a href="#methods">How I measured it</a></p></section>
   <section><div class="doors">
+    ${LIVE?`<a class="door" href="#live"><b>Live buses</b><span>Watch every bus move, and follow one.</span></a>`:""}
     <a class="door" href="#map"><b>The map</b><span>See which parts of the city wait longest.</span></a>
     <a class="door" href="#week"><b>This week</b><span>The best and worst times to ride your route.</span></a>
     <a class="door" href="#routes"><b>All ${R.length} routes</b><span>Every bus, graded A to F.</span></a></div></section>
@@ -408,16 +410,17 @@ function picks(bad){
   return `${bad?`<p class="lede" style="margin-bottom:16px">I don't have a route called “${esc(bad)}”.</p>`:""}<h2>Or start with one of these</h2><div class="picks">${known.map(x=>`<a class="pick" href="#bus/${x}">${tag(x)}<span>${line(byId[x])}</span><b>${byId[x].awt.toFixed(0)} min</b></a>`).join("")}</div>`;
 }
 function report(r){
-  const longer=Math.round(100*R.filter(x=>x.awt<r.awt).length/R.length), g=grade(r);
+  const more=R.filter(x=>x.ewt<r.ewt).length, less=R.filter(x=>x.ewt>r.ewt).length, pct=n=>Math.round(100*n/R.length)+"% of NYC routes", g=grade(r);
+  const adds=!less?"It adds more extra waiting than any other NYC route.":!more?"It adds less extra waiting than any other NYC route.":more>=less?`It adds more extra waiting than ${pct(Math.min(more,.99*R.length))}.`:`It adds less extra waiting than ${pct(Math.min(less,.99*R.length))}.`;
   const ps=DATA.periods.filter(p=>r.periods[p]).map(p=>[p,r.periods[p].awt]), mx=Math.max(...ps.map(p=>p[1]));
   const s=[...ps].sort((a,b)=>a[1]-b[1]), lo=s[0], hi=s[s.length-1];
   return `<div class="rhead">${tag(r.route_id,true)}<h2>${line(r)}</h2><div class="gbox"><span class="grade g-${g}">${g}</span>grade</div></div>
-    <div class="bigwait"><b>${r.awt.toFixed(0)}</b><span>minutes is the typical weekday wait.<br><span class="sub">Longer than ${longer}% of NYC routes.</span></span></div>
+    <div class="bigwait"><b>${r.awt.toFixed(0)}</b><span>minutes is the typical weekday wait.<br><span class="sub">${adds}</span></span></div>
     ${duel(r.swt,r.awt)}
     <p class="lede"><b>${oneIn(r.p15)} waits</b> ${r.p15>=.45||r.p15<.04?"":""}run past 15 minutes.${r.sched_mean_hw>15?" This bus doesn't come often, so checking the timetable first will beat these numbers.":""}</p>
     ${ps.length>1?`<h3>When to ride</h3><p class="sub">${hi[1]-lo[1]>=1.5?`Shortest waits: <b>${PNAME[lo[0]].toLowerCase()}</b>. Longest: <b>${PNAME[hi[0]].toLowerCase()}</b>.`:"About the same all day."} Minutes you wait, by time of day.</p>
     <div class="tod">${ps.map(([p,v])=>`<div><i class="w w${wc(v)}" style="height:${34+96*v/mx}px">${v.toFixed(0)}</i>${PSHORT[p]}</div>`).join("")}</div>`:""}
-    <div class="acts" style="margin-top:26px"><a class="btn small" href="#week/${r.route_id}">See this week</a><a class="btn quiet small" href="#map/${r.route_id}">Show on the map</a><button class="btn quiet small" id="share">Copy link</button></div>
+    <div class="acts" style="margin-top:26px"><a class="btn small" href="#week/${r.route_id}">See this week</a>${LIVE?`<a class="btn quiet small" href="#live/${r.route_id}">Follow it live</a>`:""}<a class="btn quiet small" href="#map/${r.route_id}">Show on the map</a><button class="btn quiet small" id="share">Copy link</button></div>
     <h3>Compare with another route</h3>${findBox("vs","Another route")}
     <details id="more"><summary>Each direction and the hardest stops</summary><div id="stops" class="sub">Loading…</div></details>
     <p class="sub" style="margin-top:18px">From ${num(r.n_headways)} recorded gaps between buses. Grades compare extra waiting across all ${R.length} routes: A is the best fifth, F the worst twentieth.</p>`;
