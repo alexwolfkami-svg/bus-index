@@ -28,6 +28,7 @@ export async function onRequestGet(context) {
       return new Response(JSON.stringify({
         error: "upstream " + upstream.status,
         keyLooksRight: /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(key),
+        keyLength: key.length, keyHasSpaces: /\s/.test(key),
         from: upstream.headers.get("x-cache") || upstream.headers.get("server") || "",
       }), { status: 502, headers: { ...JSON_HEADERS, "cache-control": "no-store" } });
     }
