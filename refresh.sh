@@ -1,38 +1,31 @@
 #!/usr/bin/env bash
 # Refresh Bus Index from the latest recorded data.
 #
-#   ./refresh.sh          fast daily refresh: incremental daily panel -> forecast
-#                         (re-pulls the live weather forecast) -> rebuild the site.
-#                         Cheap (seconds-ish once the panel cache exists).
+#   ./refresh.sh          daily: measure any newly finished days -> route index ->
+#                         7-day outlook -> rebuild the site -> push. Only new days are
+#                         read from the raw archive, so it takes a minute or two.
 #
-#   ./refresh.sh --full   also re-scan the whole archive for the slow-moving pieces:
-#                         route index / league table, MTA validation, shapes, the
-#                         weather studies, and the structural predictor. Heavy
-#                         (minutes; reads 226M rows). Run this ~weekly.
+#   ./refresh.sh --full   also redo the slow-moving pieces: the check against the
+#                         MTA's published numbers and the route lines. Weekly is plenty.
 #
-# The recorder (busawful/recorder.py, see deploy/) appends a new date partition
-# each day; this script turns that new day into an updated site + forecast.
+#   DEPLOY=0 ./refresh.sh   do everything except commit and push.
 set -euo pipefail
 cd "$(dirname "$0")"
 PY="${PY:-.venv/bin/python}"
 FULL="${1:-}"
 
-echo "[refresh] $(date '+%Y-%m-%d %H:%M')  mode=${FULL:-fast}"
+echo "[refresh] $(date '+%Y-%m-%d %H:%M')  mode=${FULL:-daily}"
 
-# 1. incremental daily reliability panel (only new date partitions are scanned)
-$PY metric/daily_panel.py
+# 1. waits: new service days only, then roll every day up into the route index
+$PY metric/headways.py
+$PY metric/compute_index.py
 
 if [ "$FULL" = "--full" ]; then
-  echo "[refresh] full archive rescan (route index, validation, shapes, weather, predictor)"
-  $PY metric/compute_index.py
   $PY metric/validate_mta.py
   $PY metric/build_shapes.py
-  $PY metric/weather_analysis.py
-  $PY metric/weather_deep.py
-  $PY model/predict_wait.py
 fi
 
-# 2. forecast — always; re-pulls the live Open-Meteo 7-day forecast
+# 2. the 7-day outlook
 $PY model/forecast_wait.py
 
 # 3. rebuild the local dev site (keeps the Live page for localhost; Cloudflare builds --static itself)
@@ -40,7 +33,7 @@ $PY web/build_site.py
 
 # 4. deploy: push the refreshed reports so Cloudflare Pages rebuilds the public site.
 #    Cloudflare runs `python3 web/build_site.py --static` on its own servers from these
-#    committed reports, so the 44GB of raw data never leaves this machine.
+#    committed reports, so the raw data never leaves this machine.
 #    Enabled automatically once an 'origin' remote exists; set DEPLOY=0 to skip.
 if [ "${DEPLOY:-1}" = "1" ] && git remote get-url origin >/dev/null 2>&1; then
   git add -A metric/out model/out 2>/dev/null || true

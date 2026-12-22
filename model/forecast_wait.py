@@ -1,329 +1,186 @@
 #!/usr/bin/env python3
 """
-A 7-day NYC bus-reliability FORECAST — honest, multi-factor, updates daily.
+What will I wait? A 7-day outlook for every route and time of day.
 
-What it predicts: the citywide typical wait (median across a stable route panel,
-the site's validated metric) for each of the next 7 days — plus per borough, plus
-a lighter recent-trend outlook for every route.
+Day to day, citywide waits barely move (about 3%), so "next week's average" is
+not a useful prediction. What changes a rider's wait is the route, the hour, and
+which timetable runs that day (weekday, Saturday, Sunday, school break, holiday).
+The model is built from exactly those:
 
-What it leans on (and we SAY so, with weights):
-  * day-of-week            — the biggest, realest swing
-  * recent trend           — last week (lag-7, 7-day mean) and last month (28-day mean)
-  * seasonality / drift     — a gentle time trend across the window
-  * weather                — precip / temp / wind, included HONESTLY. Our deep
-                             analysis (model/out/weather_deep.json) shows weather is
-                             a weak factor once coverage drift is controlled, so it
-                             carries a small learned weight — shown transparently.
+    expected wait = that date's own timetable wait
+                  + the extra wait this route usually adds at that time of day
 
-Model: Ridge on standardized features (interpretable, robust on ~120 daily points;
-a boosted tree would overfit here). Honesty check: expanding-window, one-step-ahead
-backtest vs two naive baselines (persistence and same-day-last-week).
+The extra is learned from recorded days, weighted by hours recorded, and pulled
+toward the route's overall extra when a time slot has little data.
 
-Future weather: Open-Meteo forecast API (free, no key). Because the forecast weather
-and the trailing window both refresh daily, the whole outlook refreshes daily too.
+Test: each recent day is predicted using only data from at least 7 days earlier,
+then compared with what was recorded. Two simple guesses are scored on the same
+days: trusting the timetable, and using the route's one overall average.
 
-Reads : data/panel/daily_route_tod.parquet, data/weather/nyc_daily.json
+Reads : data/headways/ (metric/headways.py), data/gtfs/
 Out   : model/out/forecast.json
 Run   : .venv/bin/python model/forecast_wait.py
 """
 from __future__ import annotations
-import json, re, ssl, urllib.request, datetime as dt
-from pathlib import Path
-import numpy as np, pandas as pd
 
-try:
-    import certifi
-    _SSL = ssl.create_default_context(cafile=certifi.where())
-except Exception:
-    _SSL = ssl.create_default_context()
-    _SSL.check_hostname = False
-    _SSL.verify_mode = ssl.CERT_NONE   # public weather API, no secrets — tolerate missing local CAs
+import datetime as dt
+import json
+import sys
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+import numpy as np
+import pandas as pd
 
 ROOT = Path(__file__).resolve().parent.parent
-PANEL = ROOT / "data" / "panel" / "daily_route_tod.parquet"
-WX_CACHE = ROOT / "data" / "weather" / "nyc_daily.json"
+sys.path.insert(0, str(ROOT / "metric"))
+import headways as H  # noqa: E402
+
 OUT = ROOT / "model" / "out" / "forecast.json"
-LAT, LON = 40.78, -73.97
-PANEL_COVER = 0.85
-MIN_RD_N = 150
+PERIODS = ["AM peak", "Midday", "PM peak", "Evening"]
 HORIZON = 7
-DOW_NAMES = {1: "Mon", 2: "Tue", 3: "Wed", 4: "Thu", 5: "Fri", 6: "Sat", 7: "Sun"}
+MIN_HRS = 1.5         # a period-day needs this much recording to count
+MIN_N = 20            # ... and this many headways on the route
+SHRINK_H = 6.0        # hours of evidence at which a slot's own average gets half the say
+WD = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 
 
-def borough(rid):
-    r = rid.upper()
-    if r.startswith("SIM") or (r.startswith("S") and not r.startswith("SIM")): return "SI"
-    if r.startswith("BX"): return "BX"
-    if r.startswith("B"): return "BK"
-    if r.startswith("Q"): return "QN"
-    if r.startswith("M") or r.startswith("X"): return "MN"
-    return "??"
+def daily(con) -> pd.DataFrame:
+    """One row per route x day x period: recorded wait and timetable wait over the same minutes."""
+    day = "regexp_extract(filename,'date=([0-9-]+)',1)"
+    df = con.execute(f"""
+        WITH c AS (SELECT CAST(day AS VARCHAR) AS day, kind, period, hrs FROM read_parquet('{H.OUT}/cover/*.parquet')),
+        k AS (SELECT kind, period, sum(hrs) AS hrs FROM c GROUP BY 1,2),
+        f AS (SELECT r, d, stop, kind, period, sum(w) AS b FROM read_parquet('{H.OUT}/sched/*.parquet') GROUP BY ALL),
+        o AS (SELECT {day} AS day, * EXCLUDE (filename) FROM read_parquet('{H.OUT}/obs/*.parquet', filename=true)),
+        s AS (SELECT {day} AS day, * EXCLUDE (filename) FROM read_parquet('{H.OUT}/sched/*.parquet', filename=true)),
+        oo AS (SELECT day, r, kind, period, sum(n) AS n, sum(b*whh)/(2*sum(b*wh)) AS wait FROM o JOIN f USING (r,d,stop,kind,period) GROUP BY ALL),
+        ss AS (SELECT day, r, kind, period, sum(b*whh)/(2*sum(b*wh)) AS plan FROM s JOIN f USING (r,d,stop,kind,period) GROUP BY ALL)
+        SELECT oo.*, ss.plan, c.hrs FROM oo JOIN ss USING (day, r, kind, period) JOIN c USING (day, kind, period)""").df()
+    df = df[df.period.isin(PERIODS) & (df.hrs >= MIN_HRS) & (df.n >= MIN_N)].copy()
+    df["extra"] = df.wait - df.plan
+    df["weekend"] = df.kind != "weekday"
+    df["d"] = pd.to_datetime(df.day)
+    return df
 
 
-def hist_weather():
-    return json.loads(WX_CACHE.read_text()) if WX_CACHE.exists() else {}
+def learn(tr: pd.DataFrame):
+    """extra wait per (route, weekend?, period), shrunk toward the route's own overall extra."""
+    g = tr.assign(x=tr.extra * tr.hrs)
+    city = g.x.sum() / g.hrs.sum()
+    rt = g.groupby("r")[["x", "hrs"]].sum()
+    rt = (rt.x + SHRINK_H * city) / (rt.hrs + SHRINK_H)
+    c = g.groupby(["r", "weekend", "period"])[["x", "hrs"]].sum()
+    slot = (c.x + SHRINK_H * c.index.get_level_values(0).map(rt)) / (c.hrs + SHRINK_H)
+    return city, rt.to_dict(), slot.to_dict()
 
 
-def forecast_weather():
-    url = (f"https://api.open-meteo.com/v1/forecast?latitude={LAT}&longitude={LON}"
-           f"&daily=precipitation_sum,temperature_2m_max,temperature_2m_min,wind_speed_10m_max"
-           f"&forecast_days={HORIZON+1}&timezone=America%2FNew_York")
-    try:
-        with urllib.request.urlopen(url, timeout=40, context=_SSL) as r:
-            d = json.load(r)["daily"]
-        return {d["time"][i]: {"precip": d["precipitation_sum"][i] or 0.0,
-                               "tmax": d["temperature_2m_max"][i], "tmin": d["temperature_2m_min"][i],
-                               "wind": d["wind_speed_10m_max"][i]} for i in range(len(d["time"]))}
-    except Exception as e:
-        print(f"[wx] forecast fetch failed ({e}); proceeding with seasonal-normal weather")
-        return {}
+def extra(model, r, weekend, period):
+    city, rt, slot = model
+    return slot.get((r, weekend, period), rt.get(r, city))
 
 
-# ---- feature engineering -------------------------------------------------
-NUM = ["lag7", "ma7", "ma28", "didx", "precip", "tmax", "tmin", "wind"]
-GROUP = {"lag7": "recent trend", "ma7": "recent trend", "ma28": "recent trend",
-         "didx": "seasonality", "precip": "weather", "tmax": "weather",
-         "tmin": "weather", "wind": "weather"}
+def backtest(df: pd.DataFrame) -> dict:
+    days = sorted(df.d.unique())
+    rows = []
+    for t in days[int(len(days) * 0.45):]:
+        tr = df[df.d <= t - pd.Timedelta(days=7)]
+        te = df[df.d == t]
+        if tr.empty:
+            continue
+        m = learn(tr)
+        avg = (tr.wait * tr.hrs).groupby(tr.r).sum() / tr.hrs.groupby(tr.r).sum()
+        pred = [p + extra(m, r, w, q) for p, r, w, q in zip(te.plan, te.r, te.weekend, te.period)]
+        rows.append(pd.DataFrame({"y": te.wait, "pred": pred, "plan": te.plan, "avg": te.r.map(avg), "d": t}))
+    b = pd.concat(rows).dropna()
+    e = (b.pred - b.y).abs()
+    ratio = b.y / b.pred
+    mae = lambda c: float((b[c] - b.y).abs().mean())
+    return {"days": int(b.d.nunique()), "checks": int(len(b)), "mae": round(float(e.mean()), 2),
+            "median_err": round(float(e.median()), 2),
+            "within2_pct": round(100 * float((e <= 2).mean())),
+            "timetable_mae": round(mae("plan"), 2), "average_mae": round(mae("avg"), 2),
+            "lo": round(float(ratio.quantile(.1)), 3), "hi": round(float(ratio.quantile(.9)), 3)}
 
 
-def build_features(series: pd.DataFrame):
-    """series: columns date(datetime), dow, wait, precip,tmax,tmin,wind (sorted). Returns X df + y."""
-    s = series.reset_index(drop=True).copy()
-    w = s.wait.values.astype(float)
-    n = len(s)
-    lag7 = np.full(n, np.nan); ma7 = np.full(n, np.nan); ma28 = np.full(n, np.nan)
-    for i in range(n):
-        if i >= 7: lag7[i] = w[i-7]
-        if i >= 7: ma7[i] = np.nanmean(w[i-7:i])
-        if i >= 14: ma28[i] = np.nanmean(w[max(0, i-28):i])
-    s["lag7"], s["ma7"], s["ma28"] = lag7, ma7, ma28
-    s["didx"] = np.arange(n)
-    for dv in range(2, 8):
-        s[f"dow{dv}"] = (s.dow.values == dv).astype(float)
-    return s
+def rain_effect(df: pd.DataFrame) -> dict | None:
+    """Are waits longer on wet days? Compared within route, slot and day type."""
+    p = ROOT / "data" / "weather" / "nyc_daily.json"
+    if not p.exists():
+        return None
+    wx = json.loads(p.read_text())
+    typ = df.groupby(["r", "kind", "period"]).wait.transform("mean")
+    g = df.assign(a=df.wait * df.hrs, b=typ * df.hrs).groupby("day")[["a", "b"]].sum()
+    g = (g.a / g.b).to_frame("ratio")
+    g["rain"] = [(wx.get(d) or {}).get("precip") for d in g.index]
+    g = g.dropna()
+    wet, dry = g[g.rain >= 5].ratio, g[g.rain < 1].ratio
+    if len(wet) < 5:
+        return None
+    diff = 100 * (wet.mean() / dry.mean() - 1)
+    se = 100 * float(np.sqrt(wet.var() / len(wet) + dry.var() / len(dry)))
+    return {"wet_days": int(len(wet)), "dry_days": int(len(dry)), "pct": round(float(diff), 1), "se": round(se, 1)}
 
 
-def ridge_fit(X, y, alpha):
-    mu = X.mean(0); sd = X.std(0); sd[sd == 0] = 1
-    Xs = (X - mu) / sd
-    Xs = np.column_stack([np.ones(len(Xs)), Xs])
-    A = Xs.T @ Xs + alpha * np.eye(Xs.shape[1]); A[0, 0] -= alpha   # don't penalize intercept
-    beta = np.linalg.solve(A, Xs.T @ y)
-    return beta, mu, sd
-
-
-def ridge_pred(beta, mu, sd, X):
-    Xs = (X - mu) / sd
-    Xs = np.column_stack([np.ones(len(Xs)), Xs])
-    return Xs @ beta
-
-
-def citywide_series(P, wx):
-    day = (P.groupby("svc_date").agg(wait=("wait", "median"), dow=("dow", "first"),
-                                     cover=("n", "sum")).reset_index())
-    day["date"] = pd.to_datetime(day.svc_date)
-    day = day.sort_values("date").reset_index(drop=True)
-    for k in ("precip", "tmax", "tmin", "wind"):
-        day[k] = day.svc_date.map(lambda d: (wx.get(d) or {}).get(k, np.nan))
-    # fill any missing weather with column medians (rare)
-    for k in ("precip", "tmax", "tmin", "wind"):
-        day[k] = day[k].fillna(day[k].median())
-    return day
-
-
-def backtest(feat, cols, alpha, start_frac=0.6):
-    rows = feat.dropna(subset=["ma28"]).reset_index(drop=True)
-    n = len(rows); i0 = int(n * start_frac)
-    errs, b_persist, b_samedow = [], [], []
-    for i in range(i0, n):
-        tr = rows.iloc[:i]
-        X = tr[cols].values.astype(float); y = tr.wait.values.astype(float)
-        beta, mu, sd = ridge_fit(X, y, alpha)
-        xi = rows.iloc[[i]][cols].values.astype(float)
-        pred = float(ridge_pred(beta, mu, sd, xi)[0])
-        act = float(rows.iloc[i].wait)
-        errs.append(abs(pred - act))
-        b_persist.append(abs(rows.iloc[i].ma7 - act))
-        b_samedow.append(abs(rows.iloc[i].lag7 - act))
-    return (float(np.mean(errs)), float(np.mean(b_persist)), float(np.mean(b_samedow)),
-            float(np.std([e for e in errs])), len(errs))
-
-
-def forecast_series(day, wx_fore, alpha, cols):
-    """Train on all history, roll forward HORIZON days using forecast weather."""
-    feat = build_features(day)
-    tr = feat.dropna(subset=["ma28"]).reset_index(drop=True)
-    X = tr[cols].values.astype(float); y = tr.wait.values.astype(float)
-    beta, mu, sd = ridge_fit(X, y, alpha)
-
-    hist_w = list(day.wait.values.astype(float))
-    hist_dates = list(day.date)
-    last = day.date.max()
-    didx0 = len(day) - 1
-    seas = {k: float(np.median(day[k])) for k in ("precip", "tmax", "tmin", "wind")}
-    out = []
-    for k in range(1, HORIZON + 1):
-        d = last + dt.timedelta(days=k)
-        ds = d.strftime("%Y-%m-%d")
-        dow = d.isoweekday()
-        w = wx_fore.get(ds, {})
-        prc = w.get("precip", seas["precip"]); tmx = w.get("tmax", seas["tmax"])
-        tmn = w.get("tmin", seas["tmin"]); wnd = w.get("wind", seas["wind"])
-        lag7 = hist_w[-7] if len(hist_w) >= 7 else np.mean(hist_w)
-        ma7 = float(np.mean(hist_w[-7:]))
-        ma28 = float(np.mean(hist_w[-28:]))
-        didx = didx0 + k
-        xi = np.array([[lag7, ma7, ma28, didx, prc, tmx, tmn, wnd]
-                       + [1.0 if dv == dow else 0.0 for dv in range(2, 8)]])
-        pred = float(ridge_pred(beta, mu, sd, xi)[0])
-        out.append({"date": ds, "dow": DOW_NAMES[dow], "point": round(pred, 2),
-                    "precip_mm": round(float(prc), 1), "tmax": round(float(tmx), 1),
-                    "wind": round(float(wnd), 1), "weather_known": ds in wx_fore})
-        hist_w.append(pred); hist_dates.append(d)
-    return out, beta, mu, sd, cols
-
-
-def route_outlooks(pan, last_date):
-    """Light, honest per-route 7-day outlook from recent level × day-of-week shape (no weather)."""
-    allp = pan[pan.tod == "all"].copy()
-    allp["date"] = pd.to_datetime(allp.svc_date)
-    out = {}
-    future = [last_date + dt.timedelta(days=k) for k in range(1, HORIZON + 1)]
-    for rid, g in allp.groupby("route_id"):
-        g = g.sort_values("date")
-        if len(g) < 21: continue
-        recent = g[g.date > last_date - pd.Timedelta(days=21)]
-        if len(recent) < 8: continue
-        base = float(recent.wait.median())
-        # dow shape over last ~8 weeks
-        ref = g[g.date > last_date - pd.Timedelta(days=56)]
-        om = float(ref.wait.median()) or base
-        dowf = {}
-        for dv, gg in ref.groupby("dow"):
-            dowf[int(dv)] = float(np.clip(gg.wait.median() / om, 0.6, 1.6)) if om else 1.0
-        prev = g[(g.date <= last_date - pd.Timedelta(days=14)) & (g.date > last_date - pd.Timedelta(days=28))]
-        tr = 0.0
-        if len(prev) >= 3 and len(recent) >= 3:
-            tr = float(recent.wait.median() - prev.wait.median())
-        outlook = [round(base * dowf.get(d.isoweekday(), 1.0), 1) for d in future]
-        out[rid] = {"base": round(base, 1),
-                    "trend": ("up" if tr > 0.4 else "down" if tr < -0.4 else "flat"),
-                    "trend_min": round(tr, 1), "outlook": outlook}
-    return out
+def timetable_wait(con, day: dt.date):
+    """Planned wait per route and period for one future date, or None if no timetable covers it."""
+    if not H.active_services(con, day):
+        return None, None
+    kind = H.day_type(con)
+    con.execute("""CREATE OR REPLACE TABLE fplan AS
+        WITH p AS (SELECT tr.r, tr.d, st.stop, st.sec AS t, st.q, max(st.q) OVER (PARTITION BY tr.f, tr.trip) AS lastq
+                   FROM trips tr JOIN svc USING (f, s) JOIN st ON st.trip=tr.trip AND st.f=tr.f)
+        SELECT r, d, stop, t FROM p WHERE q < lastq""")
+    rows = con.execute(f"""
+        WITH g AS (SELECT r, d, stop, lag(t) OVER (PARTITION BY r,d,stop ORDER BY t) AS t0, t FROM fplan),
+        h AS (SELECT r, d, stop, {H.PERIOD.format(h='((t0//3600)%24)')} AS period, (t-t0)/60.0 AS h
+              FROM g WHERE t0 IS NOT NULL AND t>t0 AND t-t0 <= {H.MAX_HW}*60),
+        c AS (SELECT r, period, count(*) AS b, sum(h) AS wh, sum(h*h) AS whh FROM h GROUP BY r, d, stop, period)
+        SELECT r, period, sum(b*whh)/(2*sum(b*wh)) FROM c GROUP BY 1,2""").fetchall()
+    return kind, {(r, p): w for r, p, w in rows}
 
 
 def main():
-    wx = hist_weather()
-    pan = pd.read_parquet(PANEL)
-    allday = pan[pan.tod == "all"]
-    # stable panel over ALL days (dow 1-7) so the outlook covers every weekday & weekend
-    strong = allday[allday.n >= MIN_RD_N]
-    nd = strong.svc_date.nunique()
-    seen = strong.groupby("route_id").svc_date.nunique()
-    panel_routes = set(seen[seen >= PANEL_COVER * nd].index)
-    P = strong[strong.route_id.isin(panel_routes)]
+    con = H.connect()
+    df = daily(con)
+    bt = backtest(df)
+    model = learn(df)
+    known = set(df.r.unique())
+    H.load_gtfs(con)
 
-    day = citywide_series(P, wx)
-    feat = build_features(day)
-    cols = NUM + [f"dow{dv}" for dv in range(2, 8)]
+    today = dt.datetime.now(H.NY).date()
+    days, routes, plans = [], {}, {}
+    for i in range(HORIZON):
+        day = today + dt.timedelta(days=i)
+        kind, plan = timetable_wait(con, day)
+        if plan is None:                     # past the end of the timetable on disk
+            print(f"[forecast] no timetable covers {day}; outlook stops at {i} days")
+            break
+        usual = "weekday" if day.weekday() < 5 else ("saturday" if day.weekday() == 5 else "sunday")
+        n_trips = con.execute("SELECT count(*) FROM trips JOIN svc USING (f, s)").fetchone()[0]
+        days.append({"date": str(day), "dow": WD[day.weekday()], "kind": kind, "trips": n_trips,
+                     "note": f"buses run on a {kind.capitalize()} timetable" if kind != usual else ""})
+        plans[i] = plan
+    full = max((d["trips"] for d in days if d["kind"] == "weekday"), default=0)
+    for d in days:
+        if d["kind"] == "weekday" and not d["note"] and full and d["trips"] < 0.97 * full:
+            d["note"] = "fewer buses, school is out"
+    for r in sorted(known):
+        grid = []
+        for i, d in enumerate(days):
+            grid.append([round(plans[i][(r, p)] + extra(model, r, d["kind"] != "weekday", p), 1)
+                         if (r, p) in plans[i] else None for p in PERIODS])
+        if any(v is not None for row in grid for v in row):
+            routes[r] = grid
 
-    # choose alpha by backtest MAE
-    best = None
-    for alpha in (1.0, 3.0, 10.0, 30.0):
-        mae, bp, bs, sd, n = backtest(feat, cols, alpha)
-        if best is None or mae < best[1]:
-            best = (alpha, mae, bp, bs, sd, n)
-    alpha, mae, bp, bs, resid_sd, n_bt = best
-
-    wx_fore = forecast_weather()
-    fc, beta, mu, sd, cols = forecast_series(day, wx_fore, alpha, cols)
-    band = 1.0 * resid_sd
-    for row in fc:
-        row["lo"] = round(row["point"] - band, 2)
-        row["hi"] = round(row["point"] + band, 2)
-
-    # HONEST factor attribution: leave-one-group-out — how much does backtest MAE
-    # get WORSE when a factor group is removed? (A group that doesn't help scores 0.)
-    groups = {
-        "day-of-week": [f"dow{dv}" for dv in range(2, 8)],
-        "recent trend": ["lag7", "ma7", "ma28"],
-        "seasonality": ["didx"],
-        "weather": ["precip", "tmax", "tmin", "wind"],
-    }
-    contrib = {}
-    for g, gc in groups.items():
-        reduced = [c for c in cols if c not in gc]
-        mae_wo, *_ = backtest(feat, reduced, alpha)
-        contrib[g] = max(0.0, mae_wo - mae)      # MAE added by removing this group
-    tot = sum(contrib.values()) or 1.0
-    factors = {g: round(100 * v / tot, 1) for g, v in contrib.items()}
-    factors_mae = {g: round(v, 3) for g, v in contrib.items()}   # raw MAE-min each group buys
-
-    # per-borough point forecasts (lighter: same model family, point only)
-    boro_fc = {}
-    for b in ("MN", "BK", "BX", "QN", "SI"):
-        sub = P[P.route_id.map(borough) == b]
-        if sub.route_id.nunique() < 5: continue
-        bday = citywide_series(sub, wx)
-        try:
-            bfc, *_ = forecast_series(bday, wx_fore, alpha, cols)
-            boro_fc[b] = [{"date": r["date"], "dow": r["dow"], "point": r["point"]} for r in bfc]
-        except Exception as e:
-            print(f"[boro {b}] skipped: {e}")
-
-    last_date = day.date.max()
-    routes = route_outlooks(pan, last_date)
-
-    # recent actuals for the chart (last 28 days)
-    recent = day.tail(28)[["svc_date", "dow", "wait", "precip"]].copy()
-    recent_actual = [{"date": r.svc_date, "dow": DOW_NAMES[int(r.dow)],
-                      "wait": round(float(r.wait), 2), "precip_mm": round(float(r.precip), 1)}
-                     for r in recent.itertuples()]
-
-    improve_persist = round(100 * (bp - mae) / bp, 1) if bp else 0.0
-    improve_samedow = round(100 * (bs - mae) / bs, 1) if bs else 0.0
-    report = {
-        "generated_at": dt.datetime.now().isoformat(timespec="minutes"),
-        "latest_data_date": str(last_date.date()),
-        "horizon_days": HORIZON,
-        "panel_routes": len(panel_routes), "train_days": int(len(day)),
-        "alpha": alpha,
-        "citywide_forecast": fc,
-        "recent_actual": recent_actual,
-        "borough_forecast": boro_fc,
-        "factors_pct": factors,
-        "factors_mae_min": factors_mae,
-        "backtest": {"model_mae": round(mae, 3), "persistence_mae": round(bp, 3),
-                     "samedow_mae": round(bs, 3), "resid_sd": round(resid_sd, 3),
-                     "n": n_bt, "beats_persistence_pct": improve_persist,
-                     "beats_samedow_pct": improve_samedow},
-        "weather_forecast_live": bool(wx_fore),
-        "route_outlooks": routes,
-        "honest_note": ("Weather carries a deliberately small weight: a route-type / borough / "
-                        "time-of-day investigation (weather_deep.json) could not find a defensible "
-                        "weather effect once coverage drift is controlled. This forecast leans on "
-                        "day-of-week and the recent trend, and shows weather as the minor factor it is."),
-        "verdict": (lambda top: (
-                    f"Over a {n_bt}-day backtest the forecast lands within "
-                    f"{mae:.1f} min of the actual citywide wait — "
-                    f"{improve_persist:+.0f}% better than a last-week-average guess and "
-                    f"{improve_samedow:+.0f}% better than same-day-last-week. "
-                    f"{top[0][0].capitalize()} and {top[1][0]} carry it "
-                    f"({top[0][1]+top[1][1]:.0f}% of the measurable accuracy); "
-                    f"weather adds {factors['weather']:.0f}% — exactly as honest as the data allows."
-                    ))(sorted(factors.items(), key=lambda kv: kv[1], reverse=True)),
-    }
-    OUT.write_text(json.dumps(report, indent=2))
-    # console summary
-    print(json.dumps({k: report[k] for k in
-                      ("latest_data_date", "factors_pct", "backtest", "verdict",
-                       "weather_forecast_live")}, indent=2))
-    print("\nnext 7 days:")
-    for r in fc:
-        print(f"  {r['date']} {r['dow']}  {r['point']:.1f} min  "
-              f"[{r['lo']:.1f}–{r['hi']:.1f}]  rain {r['precip_mm']}mm "
-              f"{'(forecast)' if r['weather_known'] else '(normal)'}")
-    print(f"\nroute outlooks: {len(routes)} routes")
+    report = {"generated_at": dt.datetime.now(H.NY).isoformat(timespec="minutes"),
+              "data_through": df.day.max(), "train_days": int(df.day.nunique()),
+              "periods": PERIODS, "days": days, "routes": routes, "backtest": bt, "rain": rain_effect(df)}
+    OUT.write_text(json.dumps(report, separators=(",", ":")))
+    print(json.dumps({k: report[k] for k in ("data_through", "train_days", "days", "backtest", "rain")}, indent=1))
+    for r in ("M15", "Q58", "B12"):
+        print(r, routes.get(r))
+    print(f"{len(routes)} routes, {OUT.stat().st_size//1024} KB")
 
 
 if __name__ == "__main__":

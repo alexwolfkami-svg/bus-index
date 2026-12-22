@@ -1,32 +1,37 @@
 # Bus Index
 
 **How long do New York's buses *really* make you wait?** An independent, rider-facing
-measure of NYC bus reliability, built from 226 million self-recorded GPS pings over 120 days
-— and validated against the MTA's own published numbers.
+measure of NYC bus reliability, built from about 249 million self-recorded GPS pings and
+checked against the MTA's own published numbers.
 
 *An independent project. Not affiliated with the MTA.*
 
-🔗 **Live:** _(add your URL once deployed)_ · 📄 **Write-up:** [`WRITEUP.md`](WRITEUP.md)
+🔗 **Live:** https://bus-index.pages.dev · 📄 **Write-up:** [`WRITEUP.md`](WRITEUP.md)
 
 ---
 
 ## The finding
 
-- The typical NYC rider waits **~13 minutes** at the stop — roughly **double** what the
-  timetable implies.
-- These wait estimates **independently reproduce the MTA's own published figures**:
-  **+0.67** rank correlation across 341 routes, and **+0.50 even after controlling for how
-  often each route is scheduled** — so it's real service signal, not just the timetable.
-- By the numbers: **226,041,567 pings · 120 days · 367 routes · 13,238 stops · 6,056 buses.**
+- On a weekday the typical rider waits about **11 minutes**. The timetable works out to about **8**.
+- Checked against the MTA's published figures for 341 routes: rank correlation **+0.67** for the
+  total wait, **+0.43** after controlling for the timetable, and **+0.32** for extra wait alone.
+- As of 2026-12-21: 249,023,375 pings, 6,071 buses, 345 routes, 12,609 stops. 128 days have
+  some recording; 71 are complete enough to measure. The site always shows the current numbers.
+
+An earlier version said waits were "double the timetable". That was a mistake: it stacked several
+timetable versions on top of each other and counted recorder outages as missing buses. The
+Methods page explains the fix.
 
 ## How it works
 
 | Layer | What it does |
 |-------|--------------|
 | **Recorder** (`busawful/recorder.py`) | Polls the MTA Bus Time GTFS-realtime feed every 30s → zstd Parquet under `data/`. |
-| **Metric** (`metric/compute_index.py`) | DuckDB over the pings + static GTFS → per-route/stop **typical wait** `(headway/2)(1+CV²)` and excess-wait, written to `metric/out/route_index.json`. |
+| **Headways** (`metric/headways.py`) | Per day: finds unbroken stretches of recording, works out each bus's arrival at each stop, and measures the gaps. Does the same for that date's timetable over the same hours. Cached in `data/headways/`. |
+| **Metric** (`metric/compute_index.py`) | Rolls those days into a **typical wait** `sum(gap²) / (2 × sum(gap))` and **extra wait** (real minus timetable) per route and stop → `metric/out/route_index.json`. |
+| **Outlook** (`model/forecast_wait.py`) | Next 7 days: each date's own timetable wait plus the extra wait learned from past days. Backtested on held-out days. |
 | **Validation** (`metric/validate_mta.py`) | Pulls the MTA's published per-route wait data from data.ny.gov and correlates it against ours (incl. the partial correlation). Reproducible — re-run any time. |
-| **Site** (`web/build_site.py`) | Inlines the precomputed JSON into a single static `web/index.html` (Leaflet map, routes table, overview, methods). |
+| **Site** (`web/template.html`, `web/build_site.py`) | Puts the JSON into a static `web/index.html`, plus `web/map.json`, which loads only when the map opens. |
 | **Backend** (`busawful/webapp/`) | FastAPI: serves the site + live endpoints (`/api/live`, `/api/arrivals`, …). Only needed for the **Live** page. |
 
 ## Run locally
@@ -34,9 +39,8 @@ measure of NYC bus reliability, built from 226 million self-recorded GPS pings o
 ```bash
 python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt            # duckdb, fastapi, uvicorn, …
-python metric/compute_index.py             # (re)build the metric  — needs the Parquet data/
-python metric/validate_mta.py              # (re)build the MTA validation
-python web/build_site.py                   # build web/index.html (full, with Live)
+DEPLOY=0 ./refresh.sh --full               # recompute everything (needs the Parquet data/)
+python web/build_site.py                   # or just rebuild the site from the committed JSON
 python -m busawful.webapp                  # serve at http://localhost:8800
 ```
 
@@ -45,7 +49,7 @@ python -m busawful.webapp                  # serve at http://localhost:8800
 Two tiers — **ship the static site first** (zero secrets, zero uptime risk):
 
 ### Tier 1 — static (recommended first launch)
-The built `index.html` is a complete site for Map / Routes / Overview / Methods. Build it in
+The built `web/` folder is a complete site for everything except Live. Build it in
 **static mode** (drops the Live tab, makes zero `/api/` calls):
 
 ```bash
@@ -64,9 +68,12 @@ an always-on server.
 
 ## Notes & honesty
 
-- `data/` (the 226M-ping Parquet, ~44GB), `.env` (the API key), and `logs/` are **gitignored**
+- `data/` (the raw Parquet), `.env` (the API key), and `logs/` are **gitignored**
   and never needed to *serve* the site — only to recompute the metric.
 - The MTA validation data is from 2017–2019 (most recent published); ours is 2026. It's a
   cross-year check of route *rankings*, disclosed on the site.
-- No day-to-day trend is reported: recording coverage varied over the 120 days, which would
-  fake one. See the limits section in [`WRITEUP.md`](WRITEUP.md).
+- Recording had gaps (the recorder ran on a laptop), so only unbroken stretches of at least two
+  hours are measured, and the timetable is measured over exactly the same hours.
+- No season-long trend is reported: the data covers one autumn.
+- `metric/daily_panel.py`, `metric/weather_*.py`, `metric/fall_movers.py` and `model/predict_wait.py`
+  are from the earlier version, use the old flawed waits, and no longer feed the site.

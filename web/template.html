@@ -1,0 +1,606 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bus Index · how long NYC buses really make you wait</title>
+<meta name="description" content="Look up any NYC bus route and see how long you really wait, measured from recorded bus positions. An independent student project.">
+<meta property="og:title" content="Bus Index">
+<meta property="og:description" content="How long does your bus really make you wait? Look up any NYC route.">
+<script>(function(){var t="light";try{t=localStorage.getItem("bi-theme")||"light";}catch(e){}document.documentElement.setAttribute("data-theme",t);})();</script>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,500;6..72,600;6..72,800&family=Public+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#efe8d8; --page:#e3d9c3; --card:#f8f2e5; --line:#d3c8b0; --chip:#e6ddc8;
+  --txt:#1f1b16; --muted:#645a4a; --accent:#2850ad; --accent-ink:#fff; --bad:#b83224; --good:#2a7550;
+  --w1:#4f9b78; --w2:#b3b04c; --w3:#e3a336; --w4:#d5642c; --w5:#a32420; --wnone:#cfc5af;
+  --serif:"Newsreader",Georgia,serif;
+  --sans:"Public Sans",-apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif;
+}
+:root[data-theme="dark"]{
+  --bg:#1a1610; --page:#100e0a; --card:#231e16; --line:#40382b; --chip:#2c261c;
+  --txt:#efe6d4; --muted:#b3a68e; --accent:#8eabf2; --accent-ink:#12100b; --bad:#ec7a6c; --good:#62bd8f; --wnone:#40382b;
+}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--page);color:var(--txt);font:400 16px/1.5 var(--sans);font-variant-numeric:tabular-nums lining-nums;-webkit-font-smoothing:antialiased;overflow:hidden}
+h1,h2,h3,p{margin:0}
+h1,h2,h3{font-family:var(--serif);letter-spacing:-.015em;line-height:1.1}
+button,input,select{font:inherit;color:inherit}
+a{color:var(--accent)}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+
+/* header */
+header{position:fixed;inset:0 0 auto 0;height:58px;z-index:1200;display:flex;align-items:center;gap:20px;padding:0 20px;background:var(--card);border-bottom:1px solid var(--line)}
+.logo{font:800 17px/.9 var(--serif);text-decoration:none;color:var(--txt);flex:none}
+.logo b{display:block;color:var(--accent)}
+nav{display:flex;gap:2px;height:100%;min-width:0}
+nav a{display:flex;align-items:center;padding:0 12px;color:var(--muted);font-weight:600;font-size:15px;text-decoration:none;white-space:nowrap;border-bottom:3px solid transparent;border-top:3px solid transparent}
+nav a:hover{color:var(--txt)}
+nav a.on{color:var(--txt);border-bottom-color:var(--accent)}
+.fresh{margin-left:auto;color:var(--muted);font-size:14px;white-space:nowrap}
+.icon{flex:none;width:38px;height:38px;border:1px solid var(--line);border-radius:4px;background:none;cursor:pointer;font-size:16px}
+.icon:hover{border-color:var(--accent)}
+
+/* pages: a sheet of paper on a desk */
+main{position:absolute;inset:58px 0 0;overflow:auto}
+.sheet{max-width:1080px;min-height:100%;margin:0 auto;padding:36px 44px 56px;background:var(--bg);box-shadow:0 0 40px #0000001a}
+.sheet>section+section{margin-top:44px;padding-top:32px;border-top:1px solid var(--line)}
+.sheet h1{font-size:clamp(34px,5vw,52px);font-weight:800;text-wrap:balance}
+.sheet h2{font-size:28px;font-weight:600;color:var(--accent)}
+.sheet h3{font-size:21px;font-weight:600;color:var(--accent);margin:28px 0 8px}
+.lede{text-wrap:pretty;font-size:18px;color:var(--muted);max-width:60ch;margin-top:10px}
+.sub{color:var(--muted);font-size:15px}
+.sub b,.lede b{color:var(--txt)}
+
+.btn{border:1px solid var(--accent);background:var(--accent);color:var(--accent-ink);font-weight:700;padding:12px 18px;border-radius:4px;cursor:pointer;text-decoration:none;display:inline-block}
+.btn:hover{filter:brightness(1.1)}
+.btn.quiet{background:none;color:var(--accent);border-color:var(--line)}
+.btn.quiet:hover{border-color:var(--accent);filter:none}
+.btn.small{padding:7px 12px;font-size:14px}
+
+/* route search */
+.find{position:relative;max-width:460px}
+.find input{width:100%;padding:14px 16px;font-size:17px;background:var(--card);border:2px solid var(--txt);border-radius:4px}
+.find input::placeholder{color:var(--muted)}
+.find input:focus{outline:none;border-color:var(--accent)}
+.opts{position:absolute;z-index:30;left:0;right:0;top:calc(100% + 4px);background:var(--card);border:1px solid var(--line);border-radius:4px;box-shadow:0 12px 30px #0003;max-height:330px;overflow:auto}
+.opts:empty{display:none}
+.opt{display:flex;align-items:center;gap:10px;width:100%;padding:10px 12px;border:0;background:none;text-align:left;cursor:pointer;font-size:15px}
+.opt:hover,.opt.hot{background:var(--chip)}
+.opt span:last-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.opts p{padding:12px;color:var(--muted);font-size:15px}
+
+/* route tag, tinted by borough */
+.bul{display:inline-block;flex:none;min-width:46px;padding:3px 8px;border-radius:4px;background:#4b5563;color:#fff;font-weight:700;font-size:14px;line-height:1.4;text-align:center;white-space:nowrap}
+.bul.mn{background:#1f6f6b}.bul.bx{background:#a2442a}.bul.bk{background:#2d4ea0}.bul.qn{background:#84660f}.bul.si{background:#46702f}
+.bul.big{font-size:22px;padding:5px 14px}
+
+.grade{display:inline-block;font:800 26px/1 var(--serif)}
+.g-A{color:var(--good)}.g-B{color:#5c8a3a}.g-C{color:#a87906}.g-D{color:#c2591a}.g-F{color:var(--bad)}
+[data-theme="dark"] .g-B{color:#9cc672}[data-theme="dark"] .g-C{color:#e0b34a}[data-theme="dark"] .g-D{color:#ec8f55}
+
+/* timetable against reality */
+.duel{display:grid;gap:10px;max-width:600px;margin:20px 0 0}
+.duel>div{display:grid;grid-template-columns:92px 1fr;align-items:center;gap:12px;font-size:15px}
+.duel i{display:block;font-style:normal;font-weight:700;height:38px;line-height:38px;padding:0 12px;text-align:right;border-radius:0 3px 3px 0;white-space:nowrap}
+.duel .t i{background:#b9ae98;color:#1f1b16}
+.duel .r i{background:var(--bad);color:#fff}
+[data-theme="dark"] .duel .r i{color:#1a1610}
+
+/* home */
+.hero{display:grid;grid-template-columns:1fr 320px;gap:40px;align-items:stretch}
+.hero h1{font-size:clamp(42px,6.4vw,76px);line-height:.98;letter-spacing:-.03em}
+.hero h1 em{font-style:normal;color:var(--accent)}
+.hero .find{margin-top:24px}
+figure{margin:0;display:flex;flex-direction:column}
+figure img{width:100%;flex:1;min-height:0;height:260px;object-fit:cover;object-position:52% 38%;border-radius:3px}
+figcaption{color:var(--muted);font-size:12.5px;margin-top:6px}
+.hook{font-size:clamp(27px,3.8vw,40px)!important;color:var(--txt)!important}
+.hook em{font-style:normal;color:var(--bad)}
+.doors{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
+.door{display:block;padding:18px;background:var(--card);border:1px solid var(--line);border-top:4px solid var(--accent);border-radius:4px;color:var(--txt);text-decoration:none}
+.door:hover{border-color:var(--accent)}
+.door b{display:block;font:600 23px/1.2 var(--serif);color:var(--accent);margin-bottom:4px}
+.door span{color:var(--muted);font-size:15px}
+
+/* tables */
+.tw{overflow-x:auto;margin-top:16px}
+table{width:100%;border-collapse:collapse}
+th{text-align:left;font-size:14px;font-weight:700;padding:10px;border-bottom:2px solid var(--txt);white-space:nowrap}
+td{padding:11px 10px;border-bottom:1px solid var(--line);font-size:15px}
+td.num,th.num{text-align:right}
+tr[data-r]{cursor:pointer}
+tr[data-r]:hover td{background:var(--card)}
+td .who .bul{min-width:84px}
+td .who{display:flex;align-items:center;gap:12px;min-width:0}
+td .who a{color:inherit;text-decoration:none}
+.wait{font-size:19px;font-weight:800}
+.wait small,.unit{font-size:13px;font-weight:500;color:var(--muted)}
+
+/* wait colours */
+.w{color:#1f1b16}.w1{background:var(--w1)}.w2{background:var(--w2)}.w3{background:var(--w3)}.w4{background:var(--w4)}.w5{background:var(--w5)}.w0{background:var(--wnone);color:var(--muted)}
+.w.w5{color:#fff}
+.key{display:flex;gap:4px;flex-wrap:wrap}
+.key span{padding:5px 9px;font-size:13px;font-weight:700;border-radius:3px;white-space:nowrap}
+.strip{display:flex;gap:3px}
+.strip span{width:34px;padding:5px 0;border-radius:3px;text-align:center;font-weight:700;font-size:13.5px}
+.striphead{display:flex;gap:3px;font-weight:600;font-size:12.5px;color:var(--muted)}
+.striphead span{width:34px;text-align:center}
+
+.bar{display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;margin-top:20px}
+.bar .find{flex:1 1 240px}
+.bar .find input,.bar select{padding:10px 12px;font-size:15px;border:1px solid var(--line);background:var(--card);border-radius:4px;height:46px}
+.bar label{font-size:13px;font-weight:600;color:var(--muted)}
+.bar select{display:block;margin-top:3px;color:var(--txt);font-weight:600}
+
+/* your bus */
+.picks{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:14px}
+.pick{display:flex;align-items:center;gap:10px;padding:13px;background:var(--card);border:1px solid var(--line);border-radius:4px;color:var(--txt);text-decoration:none;font-size:15px;min-width:0}
+.pick:hover{border-color:var(--accent)}
+.pick>span:nth-child(2){overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pick b{margin-left:auto;white-space:nowrap}
+.rhead{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.rhead h2{flex:1;min-width:200px;color:var(--txt)}
+.gbox{text-align:center;font-size:13px;color:var(--muted);line-height:1.2}
+.gbox .grade{font-size:50px;display:block}
+.bigwait{display:flex;align-items:baseline;gap:12px;margin-top:20px;flex-wrap:wrap}
+.bigwait b{font:800 84px/.85 var(--serif);letter-spacing:-.03em;color:var(--accent)}
+.bigwait span{font-size:19px}
+.tod{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;max-width:600px;margin-top:14px;align-items:end}
+.tod div{text-align:center;font-size:14px;color:var(--muted)}
+.tod i{display:flex;align-items:flex-start;justify-content:center;padding-top:6px;font-style:normal;font-weight:800;font-size:17px;border-radius:3px 3px 0 0;margin-bottom:6px}
+details{margin-top:26px;border-top:1px solid var(--line)}
+summary{cursor:pointer;padding:15px 0;font-weight:700;color:var(--accent)}
+.lines{list-style:none;margin:0;padding:0}
+.lines li{display:flex;justify-content:space-between;gap:16px;padding:10px 0;border-bottom:1px solid var(--line);font-size:15px}
+.lines b{white-space:nowrap}
+.vs td:first-child{color:var(--muted)}
+.vs td+td,.vs th+th{text-align:center;font-size:18px}
+.vs .win{color:var(--good);font-weight:800}
+
+/* prediction */
+.week{width:100%;border-collapse:separate;border-spacing:4px;table-layout:fixed;margin-top:14px}
+.week th{border:0;padding:4px 2px;text-align:center;white-space:normal;vertical-align:bottom;font-size:15px;line-height:1.25}
+.week th small{display:block;font-weight:500;color:var(--muted);font-size:13px}
+.week th:first-child{width:104px;text-align:left}
+.week td{border:0;border-radius:4px;text-align:center;font-weight:800;font-size:22px;height:58px;padding:0}
+.week td.best{box-shadow:0 0 0 3px var(--good)}
+.week td.worst{box-shadow:0 0 0 3px var(--bad)}
+.says{font:600 clamp(23px,3vw,30px)/1.25 var(--serif);margin-top:26px;text-wrap:balance}
+.says .up{color:var(--good)}.says .dn{color:var(--bad)}
+.facts{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin-top:16px}
+.facts div{border-top:3px solid var(--accent);padding-top:10px;font-size:15px;color:var(--muted)}
+.facts b{display:block;font:800 36px/1.1 var(--serif);color:var(--txt)}
+
+.prose p,.prose li{max-width:66ch;margin-bottom:12px}
+.prose ul{padding-left:20px;margin:0}
+.formula{background:var(--card);border-left:4px solid var(--accent);padding:14px 18px;max-width:66ch;margin:6px 0 14px}
+
+footer{display:flex;justify-content:space-between;gap:14px;flex-wrap:wrap;align-items:center;margin-top:56px;padding-top:22px;border-top:2px solid var(--txt);font-size:14px;color:var(--muted)}
+
+/* map */
+#mapwrap{position:absolute;inset:58px 0 0;display:none}
+#map{position:absolute;inset:0;background:var(--bg)}
+#map .leaflet-tile-pane{filter:sepia(.3) saturate(.6) brightness(.95)}
+[data-theme="dark"] #map .leaflet-tile-pane{filter:saturate(.7) brightness(.85)}
+#panel{position:absolute;z-index:1000;top:14px;right:14px;bottom:14px;width:370px;display:flex;flex-direction:column;background:var(--card);border:1px solid var(--line);border-radius:6px;box-shadow:0 10px 30px #0003}
+#ptop{padding:16px;border-bottom:1px solid var(--line)}
+#ptop h1{font-size:25px;font-weight:600;margin-top:12px}
+#ptop .sub{margin-top:6px}
+#ptop .find input{padding:10px 12px;font-size:16px}
+.acts{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
+#pbody{flex:1;overflow:auto;padding:4px 16px 16px}
+.row{display:flex;align-items:center;gap:12px;width:100%;padding:11px 0;border:0;border-bottom:1px solid var(--line);background:none;text-align:left;cursor:pointer;font-size:15px}
+.row:hover{background:var(--chip)}
+.row>span:first-child{flex:1;min-width:0}
+.row small{display:block;margin-top:3px;color:var(--muted);font-size:13.5px}
+.badge{display:inline-block;white-space:nowrap;flex:none;min-width:60px;padding:4px 8px;border-radius:4px;text-align:center;font-weight:800}
+#legend{position:absolute;z-index:1000;left:14px;bottom:26px;max-width:380px;padding:13px 15px;background:var(--card);border:1px solid var(--line);border-radius:6px;box-shadow:0 6px 20px #0002;font-size:14px}
+#legend h2{font:700 16px/1.3 var(--sans);letter-spacing:0;color:var(--accent);margin-bottom:8px}
+#legend p{color:var(--muted);margin-top:8px}
+#grip{display:none}
+.leaflet-tooltip{font:600 14px var(--sans)}
+
+@media(max-width:900px){.fresh{display:none}.icon{margin-left:auto}}
+@media(max-width:760px){
+  header{gap:10px;padding:0 0 0 12px}
+  .icon{margin-right:10px}
+  nav{overflow-x:auto;scrollbar-width:none;flex:1}
+  nav::-webkit-scrollbar{display:none}
+  nav a{padding:0 9px;font-size:15px}
+  .sheet{padding:24px 18px 40px}
+  .sheet>section+section{margin-top:34px;padding-top:26px}
+  .hero{grid-template-columns:1fr;gap:22px}
+  figure img{height:190px;flex:none}
+  .doors,.picks,.facts{grid-template-columns:1fr}
+  .wide{display:none}
+  td,th{padding-left:6px;padding-right:6px}
+  td .who{flex-direction:column;align-items:flex-start;gap:4px;font-size:14px}
+  .week{border-spacing:2px}
+  .week th:first-child{width:62px;font-size:13px}
+  .week th{font-size:13px;padding:2px 0}
+  .week th small{font-size:11px;overflow-wrap:anywhere}
+  .week td{font-size:16px;height:46px}
+  .bigwait b{font-size:68px}
+  .bigwait{flex-wrap:nowrap;align-items:center}
+  .bigwait span{font-size:17px}
+  .rhead{gap:10px;flex-wrap:nowrap}
+  .rhead h2{min-width:0;font-size:22px}
+  .bul.big{font-size:19px;padding:5px 10px}
+  .gbox .grade{font-size:42px}
+  .bar label{flex:1 1 28%;min-width:0}
+  .bar select{width:100%;padding:10px 6px;font-size:14px}
+  .bar .find{flex-basis:100%}
+  /* map panel becomes a bottom sheet */
+  #panel{top:auto;left:0;right:0;bottom:0;width:auto;height:62%;border-radius:14px 14px 0 0;transition:transform .25s}
+  #panel.shut{transform:translateY(calc(100% - var(--peek,132px)))}
+  #grip{display:block;width:100%;height:26px;border:0;background:none;flex:none;cursor:pointer}
+  #grip::before{content:"";display:block;width:44px;height:5px;border-radius:3px;background:var(--muted);margin:0 auto}
+  #ptop{padding:2px 14px 12px}
+  #ptop h1{font-size:21px}
+  #panel:has(.opts:not(:empty)){transform:none}
+  #legend{left:10px;right:10px;top:10px;bottom:auto;max-width:none;padding:9px 11px}
+  #legend h2{font-size:14px;margin-bottom:6px}
+  #legend p{margin-top:6px;font-size:13px}
+  .key span{flex:1;text-align:center;padding:4px 2px;font-size:12px}
+  .leaflet-top.leaflet-left{display:none}
+}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+<!--ANALYTICS-->
+</head>
+<body>
+<header>
+  <a class="logo" href="#home" aria-label="Bus Index home">BUS<b>INDEX</b></a>
+  <nav id="nav" aria-label="Pages"></nav>
+  <span class="fresh" id="fresh"></span>
+  <button class="icon" id="theme" aria-label="Switch light or dark"></button>
+</header>
+<main id="main" tabindex="-1"></main>
+<div id="mapwrap">
+  <div id="map"></div>
+  <div id="legend"></div>
+  <aside id="panel"><button id="grip" aria-label="Open or close the list"></button><div id="ptop"></div><div id="pbody"></div></aside>
+</div>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+"use strict";
+const DATA=/*DATA*/;
+const LIVE=/*LIVE*/;           // is a live feed served at /api/live ?
+const BUS_PHOTO="/*BUSPHOTO*/";
+const $=(s,r=document)=>r.querySelector(s), $$=(s,r=document)=>[...r.querySelectorAll(s)];
+const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const T=DATA.totals,S=DATA.data_span,V=DATA.validation,F=DATA.forecast,R=DATA.routes;
+const MON=["January","February","March","April","May","June","July","August","September","October","November","December"];
+const day=s=>{const [y,m,d]=s.split("-").map(Number);return `${MON[m-1]} ${d}`;};
+const num=n=>n.toLocaleString("en-US"), mil=n=>Math.floor(n/1e6)+" million";
+const median=a=>{a=[...a].sort((x,y)=>x-y);const m=a.length>>1;return a.length%2?a[m]:(a[m-1]+a[m])/2;};
+const byId=Object.fromEntries(R.map(r=>[r.route_id,r]));
+const WAIT=median(R.map(r=>r.awt)), PLAN=median(R.map(r=>r.swt));
+
+/* ---------- names, tags, colours ---------- */
+const rid=id=>id.replace(/^BX/,"Bx").replace(/^([A-Za-z]+)0+/,"$1").replace(/\+$/," SBS");
+const express=id=>/^(X|BM|BXM|QM|SIM)/.test(id);
+const line=r=>esc((r.long_name||"").replace(/\s+-\s*|\s*-\s+/g," – ").replace(/(^|[\s/])([a-z])/g,(m,a,b)=>a+b.toUpperCase()));
+const stopName=s=>esc(String(s||"").toLowerCase().replace(/\s*\/\s*/g," / ").replace(/(^|[\s(\-])([a-z])/g,(m,a,b)=>a+b.toUpperCase()).replace(/\b(Sbs|Lirr|Jfk|Nyc)\b/gi,m=>m.toUpperCase()).replace(/ Via /g," via "));
+const boro=id=>/^S/.test(id)?"si":/^BX/.test(id)?"bx":/^B/.test(id)?"bk":/^Q/.test(id)?"qn":/^[MX]/.test(id)?"mn":"";
+const BORO={mn:"Manhattan",bx:"Bronx",bk:"Brooklyn",qn:"Queens",si:"Staten Island"};
+const tag=(id,big)=>`<span class="bul ${boro(id)}${big?" big":""}">${rid(id)}</span>`;
+const CUT=[8,10,13,17], KEY=["Under 8","8–9","10–12","13–16","17+ min"];
+const wc=v=>v==null?0:1+CUT.filter(c=>Math.round(v)>=c).length;   // colour follows the number shown
+const css=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const key=()=>`<div class="key">${KEY.map((k,i)=>`<span class="w w${i+1}">${k}</span>`).join("")}</div>`;
+/* grades are on a curve: where a route's extra wait falls among all routes */
+const EX=R.map(r=>r.ewt).sort((a,b)=>a-b), q=f=>EX[Math.floor(f*EX.length)];
+const G=[[q(.2),"A"],[q(.45),"B"],[q(.75),"C"],[q(.95),"D"]];
+const grade=r=>(G.find(g=>r.ewt<=g[0])||[0,"F"])[1];
+const PSHORT={"AM peak":"6–10 am","Midday":"10 am–4","PM peak":"4–8 pm","Evening":"8 pm–12","Night":"12–6 am"};
+const PNAME={"AM peak":"Morning rush","Midday":"Midday","PM peak":"Evening rush","Evening":"Late evening","Night":"Overnight"};
+const oneIn=p=>p>=.45?"About half of":p>=.29?"About 1 in 3":p>=.225?"About 1 in 4":p>=.18?"About 1 in 5":p>=.04?`About 1 in ${Math.round(1/p)}`:"Hardly any";
+
+/* ---------- route search box ---------- */
+const norm=s=>s.toUpperCase().replace(/[\s-]*(SBS|SELECT)\b/,"+").replace(/[\s-]/g,"").replace(/^([A-Z]+)0+/,"$1");
+const BYNAME=Object.fromEntries(R.map(r=>[norm(r.route_id),r.route_id])), real=id=>id?BYNAME[norm(id)]||id:id;
+function matches(text){
+  const n=norm(text), t=text.trim().toLowerCase(); if(!n)return[];
+  const score=r=>{const id=norm(r.route_id);return id===n?0:id===n+"+"?1:id.startsWith(n)?2:t.length>2&&(r.long_name||"").toLowerCase().includes(t)?3:9;};
+  return R.map(r=>[score(r),r]).filter(x=>x[0]<9).sort((a,b)=>a[0]-b[0]||a[1].route_id.localeCompare(b[1].route_id,"en",{numeric:true})).map(x=>x[1]);
+}
+const findBox=(id,ph,val="")=>`<div class="find"><label class="sr" for="${id}">${ph}</label><input id="${id}" placeholder="${ph}" value="${esc(val)}" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="search"><div class="opts" id="${id}o"></div></div>`;
+function wireFind(id,go,more){
+  const i=$("#"+id),o=$("#"+id+"o"); let list=[],hot=0;
+  const pick=x=>{o.innerHTML="";i.blur();if(x.route_id){i.value=rid(x.route_id);go(x.route_id);}else x.go();};
+  const draw=()=>{list=[...matches(i.value).slice(0,8),...(more?more(i.value):[])]; hot=0;
+    o.innerHTML=!i.value.trim()?"":list.length?list.map((x,k)=>`<button class="opt${k?"":" hot"}" data-k="${k}" tabindex="-1">${x.route_id?`${tag(x.route_id)}<span>${line(x)}</span>`:`<span>${x.label}</span>`}</button>`).join(""):"<p>No route by that name. Try the number on the front of the bus, like M15 or Bx12.</p>";};
+  i.oninput=draw; i.onfocus=()=>{i.select();};
+  i.onkeydown=e=>{ if(e.key==="Enter"){if(!list.length)draw(); if(list[hot])pick(list[hot]);}
+    else if(e.key==="Escape")o.innerHTML="";
+    else if(/Arrow(Up|Down)/.test(e.key)&&list.length){e.preventDefault();hot=(hot+(e.key==="ArrowDown"?1:-1)+list.length)%list.length;
+      $$(".opt",o).forEach((b,k)=>{b.classList.toggle("hot",k===hot);if(k===hot)b.scrollIntoView({block:"nearest"});});}};
+  o.onmousedown=e=>e.preventDefault();
+  o.onclick=e=>{const b=e.target.closest(".opt");if(b)pick(list[+b.dataset.k]);};
+  i.onblur=()=>setTimeout(()=>{o.innerHTML="";},120);
+}
+const duel=(plan,real)=>{const m=Math.max(plan,real);return `<div class="duel"><div class="t"><span>Timetable</span><i style="width:${100*plan/m}%">${plan.toFixed(0)} min</i></div><div class="r"><span>Real wait</span><i style="width:${100*real/m}%">${real.toFixed(0)} min</i></div></div>`;};
+
+/* ---------- pages ---------- */
+const PAGES={home:["Home",home],bus:["Your Bus",bus],map:["Map",mapPage],routes:["Routes",routes],week:["Prediction",week],...(LIVE?{live:["Live",livePage]}:{}),methods:["Methods",methods]};
+const ALIAS={yourbus:"bus",predict:"week",overview:"home"};
+$("#nav").innerHTML=Object.entries(PAGES).map(([k,p])=>`<a href="#${k}" data-p="${k}">${p[0]}</a>`).join("");
+$("#fresh").textContent=`Data through ${day(S.last)}`;
+let here="";
+function route(){
+  let [p,...rest]=decodeURIComponent(location.hash.slice(1)).split("/"); p=ALIAS[p]||p; if(!PAGES[p])p="home";
+  const isMap=p==="map"||p==="live";
+  $("#mapwrap").style.display=isMap?"block":"none"; $("#main").style.display=isMap?"none":"block";
+  $$("#nav a").forEach(a=>{const on=a.dataset.p===p;a.classList.toggle("on",on);on?a.setAttribute("aria-current","page"):a.removeAttribute("aria-current");if(on)a.scrollIntoView({inline:"center",block:"nearest"});});
+  if(p!=="live")stopLive();
+  const same=here===p; here=p;
+  if(rest[0]!=="stop")rest=rest.map((x,i)=>p==="bus"&&i===1?x:real(x));
+  PAGES[p][1](...rest);
+  if(!isMap){ const ks=Object.keys(PAGES),nx=ks[ks.indexOf(p)+1];
+    $("#main .sheet").insertAdjacentHTML("beforeend",`<footer><span>Bus Index is an independent student project, not affiliated with the MTA.</span>${nx?`<a class="btn" href="#${nx}">Next: ${PAGES[nx][0]} →</a>`:`<a class="btn quiet" href="#home">Back to the start</a>`}</footer>`);
+    if(!same||!rest.length)$("#main").scrollTop=0; }
+  document.title=(p==="home"?"Bus Index · how long NYC buses really make you wait":`${PAGES[p][0]} · Bus Index`);
+}
+const go=h=>{location.hash=h;};
+const sheet=h=>{$("#main").innerHTML=`<div class="sheet">${h}</div>`;
+  $$("#main tr[data-r]").forEach(tr=>tr.onclick=()=>go("bus/"+tr.dataset.r));};
+
+function home(){
+  sheet(`<section class="hero"><div>
+      <h1>How long does your bus <em>really</em> make you wait?</h1>
+      <p class="lede">I recorded every bus in New York City for ${S.days} days to find out. Look yours up.</p>
+      ${findBox("hs","Your bus, like M15 or Bx12")}</div>
+    <figure><img src="${BUS_PHOTO}" alt="An MTA express bus in Midtown Manhattan at dusk"><figcaption>Midtown at dusk. Photo: Richard Goff / Unsplash</figcaption></figure></section>
+  <section><h2 class="hook">The timetable says you'll wait ${PLAN.toFixed(0)} minutes. You wait <em>${WAIT.toFixed(0)}</em>.</h2>
+    ${duel(PLAN,WAIT)}
+    <p class="sub" style="margin-top:14px;max-width:60ch">That's the typical route on a weekday, if you walk up without checking the time. Buses bunch together, which leaves long gaps behind them. <a href="#methods">How I measured it</a></p></section>
+  <section><div class="doors">
+    <a class="door" href="#map"><b>The map</b><span>See which parts of the city wait longest.</span></a>
+    <a class="door" href="#week"><b>This week</b><span>The best and worst times to ride your route.</span></a>
+    <a class="door" href="#routes"><b>All ${R.length} routes</b><span>Every bus, graded A to F.</span></a></div></section>
+  <section><h2>The five worst</h2><p class="sub">Routes that add the most waiting on top of their own timetable.</p>
+    <div class="tw"><table><thead><tr><th>Route</th><th>Grade</th><th class="num">You wait</th><th class="num">Timetable</th></tr></thead><tbody>
+    ${[...R].sort((a,b)=>b.ewt-a.ewt).slice(0,5).map(r=>`<tr data-r="${r.route_id}"><td><div class="who">${tag(r.route_id)}<a href="#bus/${r.route_id}">${line(r)}</a></div></td><td><span class="grade g-${grade(r)}">${grade(r)}</span></td><td class="num wait">${r.awt.toFixed(0)} <small>min</small></td><td class="num">${r.swt.toFixed(0)} min</td></tr>`).join("")}
+    </tbody></table></div></section>`);
+  wireFind("hs",id=>go("bus/"+id));
+}
+
+/* ---------- your bus ---------- */
+function bus(id,_vs,other){
+  const r=byId[id];
+  sheet(`<section><h1>${r?"Your bus":"How bad is your bus?"}</h1>${r?"":`<p class="lede">Type the number on the front of the bus.</p>`}
+    <div style="margin-top:18px">${findBox("bs","Your bus, like M15 or Bx12",r?rid(id):"")}</div></section>
+    <section id="rep">${r?(byId[other]?versus(r,byId[other]):report(r)):picks(id)}</section>`);
+  wireFind("bs",x=>go("bus/"+x));
+  if(!r)return;
+  if($("#vs"))wireFind("vs",x=>{if(x!==id)go(`bus/${id}/vs/${x}`);});
+  const sh=$("#share"); if(sh)sh.onclick=async()=>{try{await navigator.clipboard.writeText(location.href);sh.textContent="Link copied";}catch(e){prompt("Copy this link:",location.href);}setTimeout(()=>{sh.textContent="Copy link";},1800);};
+  const dd=$("#more"); if(dd)dd.ontoggle=()=>{if(dd.open&&!dd.dataset.done){dd.dataset.done=1;stopsFor(r);}};
+}
+function picks(bad){
+  const known=["M15","B46","BX12","Q58","S79+","B41"].filter(x=>byId[x]);
+  return `${bad?`<p class="lede" style="margin-bottom:16px">I don't have a route called “${esc(bad)}”.</p>`:""}<h2>Or start with one of these</h2><div class="picks">${known.map(x=>`<a class="pick" href="#bus/${x}">${tag(x)}<span>${line(byId[x])}</span><b>${byId[x].awt.toFixed(0)} min</b></a>`).join("")}</div>`;
+}
+function report(r){
+  const longer=Math.round(100*R.filter(x=>x.awt<r.awt).length/R.length), g=grade(r);
+  const ps=DATA.periods.filter(p=>r.periods[p]).map(p=>[p,r.periods[p].awt]), mx=Math.max(...ps.map(p=>p[1]));
+  const s=[...ps].sort((a,b)=>a[1]-b[1]), lo=s[0], hi=s[s.length-1];
+  return `<div class="rhead">${tag(r.route_id,true)}<h2>${line(r)}</h2><div class="gbox"><span class="grade g-${g}">${g}</span>grade</div></div>
+    <div class="bigwait"><b>${r.awt.toFixed(0)}</b><span>minutes is the typical weekday wait.<br><span class="sub">Longer than ${longer}% of NYC routes.</span></span></div>
+    ${duel(r.swt,r.awt)}
+    <p class="lede"><b>${oneIn(r.p15)} waits</b> ${r.p15>=.45||r.p15<.04?"":""}run past 15 minutes.${r.sched_mean_hw>15?" This bus doesn't come often, so checking the timetable first will beat these numbers.":""}</p>
+    ${ps.length>1?`<h3>When to ride</h3><p class="sub">${hi[1]-lo[1]>=1.5?`Shortest waits: <b>${PNAME[lo[0]].toLowerCase()}</b>. Longest: <b>${PNAME[hi[0]].toLowerCase()}</b>.`:"About the same all day."} Minutes you wait, by time of day.</p>
+    <div class="tod">${ps.map(([p,v])=>`<div><i class="w w${wc(v)}" style="height:${34+96*v/mx}px">${v.toFixed(0)}</i>${PSHORT[p]}</div>`).join("")}</div>`:""}
+    <div class="acts" style="margin-top:26px"><a class="btn small" href="#week/${r.route_id}">See this week</a><a class="btn quiet small" href="#map/${r.route_id}">Show on the map</a><button class="btn quiet small" id="share">Copy link</button></div>
+    <h3>Compare with another route</h3>${findBox("vs","Another route")}
+    <details id="more"><summary>Each direction and the hardest stops</summary><div id="stops" class="sub">Loading…</div></details>
+    <p class="sub" style="margin-top:18px">From ${num(r.n_headways)} recorded gaps between buses. Grades compare extra waiting across all ${R.length} routes: A is the best fifth, F the worst twentieth.</p>`;
+}
+async function stopsFor(r){
+  const box=$("#stops"); let M; try{M=await mapData();}catch(e){box.textContent="Couldn't load the stop data. Check your connection and reopen this.";return;}
+  const all=[]; for(const id in M.detail)M.detail[id].forEach(x=>{if(x.r===r.route_id&&x.n>=100)all.push({...x,name:M.stop[id].name});});
+  if(!all.length){box.textContent="Not enough recordings at single stops on this route.";return;}
+  const dirs={}; all.forEach(x=>{const d=dirs[x.d]=dirs[x.d]||{to:x.to,a:0,n:0};d.a+=x.w*x.n;d.n+=x.n;});
+  box.innerHTML=`<h3 style="margin-top:4px">By direction</h3><ul class="lines">${Object.values(dirs).map(d=>`<li><span>Toward ${stopName(d.to)}</span><b>${(d.a/d.n).toFixed(0)} min</b></li>`).join("")}</ul>
+    <h3>Longest waits</h3><ul class="lines">${all.sort((a,b)=>b.w-a.w).slice(0,6).map(x=>`<li><span>${stopName(x.name)}<br><small>toward ${stopName(x.to)}</small></span><b>${x.w.toFixed(0)} min</b></li>`).join("")}</ul>`;
+}
+function versus(a,b){
+  const rows=[["Typical wait",r=>r.awt.toFixed(0)+" min",r=>Math.round(r.awt)],["Timetable wait",r=>r.swt.toFixed(0)+" min",()=>0],
+    ["Extra wait",r=>r.ewt.toFixed(1)+" min",r=>r.ewt],["Waits past 15 min",r=>Math.round(100*r.p15)+"%",r=>Math.round(100*r.p15)],["Grade",grade,grade]];
+  const d=Math.round(b.awt)-Math.round(a.awt);
+  return `<h2 style="color:var(--txt)">${d===0?`You'd wait about the same for either one.`:`The ${rid(d>0?a.route_id:b.route_id)} has the shorter wait, by about ${Math.abs(d)} minute${Math.abs(d)>1?"s":""}.`}</h2>
+    <div class="tw"><table class="vs"><thead><tr><th></th><th>${tag(a.route_id)}</th><th>${tag(b.route_id)}</th></tr></thead><tbody>
+    ${rows.map(([n,f,v])=>`<tr><td>${n}</td><td class="${v(a)<v(b)?"win":""}">${f(a)}</td><td class="${v(b)<v(a)?"win":""}">${f(b)}</td></tr>`).join("")}</tbody></table></div>
+    <div class="acts" style="margin:20px 0"><a class="btn quiet small" href="#bus/${a.route_id}">← Back to the ${rid(a.route_id)}</a></div>${findBox("vs","Compare with a different route")}`;
+}
+
+/* ---------- routes ---------- */
+const RS={boro:"",sort:"ewt",p:"",all:false,q:""};
+const SORTS={ewt:["Most extra",(a,b)=>b.e-a.e],best:["Least extra",(a,b)=>a.e-b.e],long:["Longest wait",(a,b)=>b.w-a.w],short:["Shortest wait",(a,b)=>a.w-b.w],name:["Route number",(a,b)=>a.r.route_id.localeCompare(b.r.route_id,"en",{numeric:true})]};
+const sel=(id,label,o,v)=>`<label>${label}<select id="${id}">${o.map(([k,n])=>`<option value="${k}"${k===v?" selected":""}>${n}</option>`).join("")}</select></label>`;
+function routes(){
+  sheet(`<section><h1>Every route, graded</h1><p class="lede">Grades show how much waiting a bus adds on top of its own timetable. A is best, F is worst.</p>
+    <div class="bar"><div class="find"><label class="sr" for="rq">Filter routes</label><input id="rq" placeholder="Route or street" value="${esc(RS.q)}" autocomplete="off"></div>
+      ${sel("rb","Borough",[["","All"],...Object.entries(BORO)],RS.boro)}${sel("rp","Time",[["","All day"],...DATA.periods.map(p=>[p,PNAME[p]])],RS.p)}${sel("rs","Order",Object.entries(SORTS).map(([k,v])=>[k,v[0]]),RS.sort)}</div>
+    <div style="margin-top:18px">${key()}</div><div class="tw" id="rt"></div></section>`);
+  $("#rq").oninput=e=>{RS.q=e.target.value;table();};
+  [["rb","boro"],["rp","p"],["rs","sort"]].forEach(([i,k])=>$("#"+i).onchange=e=>{RS[k]=e.target.value;table();});
+  table();
+}
+function table(){
+  const base=RS.q.trim()?matches(RS.q):R;
+  let L=base.filter(r=>!RS.boro||boro(r.route_id)===RS.boro).map(r=>{const m=RS.p?r.periods[RS.p]:r;return m&&{r,w:m.awt,e:m.ewt,s:m.swt};}).filter(Boolean).sort(SORTS[RS.sort][1]);
+  const lim=RS.all||RS.q?L.length:25, big=Math.max(...R.map(r=>r.awt));
+  $("#rt").innerHTML=!L.length?`<p class="lede">No routes match that.</p>`:`<table><thead><tr><th>Route</th><th>Grade</th><th class="num">You wait</th><th class="num">Extra</th><th class="wide">Wait by time of day<div class="striphead">${DATA.periods.map(p=>`<span title="${PNAME[p]}">${{"AM peak":"6am","Midday":"10am","PM peak":"4pm","Evening":"8pm","Night":"12am"}[p]}</span>`).join("")}</div></th></tr></thead><tbody>
+    ${L.slice(0,lim).map(({r,w,e})=>`<tr data-r="${r.route_id}"><td><div class="who">${tag(r.route_id)}<a href="#bus/${r.route_id}">${line(r)}</a></div></td><td><span class="grade g-${grade(r)}">${grade(r)}</span></td><td class="num"><span class="badge w w${wc(w)}">${w.toFixed(0)} min</span></td><td class="num"><b>+${e.toFixed(1)}</b></td>
+      <td class="wide"><div class="strip">${DATA.periods.map(p=>{const v=r.periods[p]&&r.periods[p].awt;return `<span class="w w${wc(v)}">${v==null?"–":v.toFixed(0)}</span>`;}).join("")}</div></td></tr>`).join("")}</tbody></table>
+    ${lim<L.length?`<p style="margin-top:18px"><button class="btn quiet" id="ra">Show all ${L.length}</button></p>`:""}`;
+  $$("#rt tr[data-r]").forEach(tr=>tr.onclick=()=>go("bus/"+tr.dataset.r));
+  if($("#ra"))$("#ra").onclick=()=>{RS.all=true;table();};
+}
+
+/* ---------- prediction ---------- */
+function week(id){
+  const none=()=>sheet(`<section><h1>This week</h1><p class="lede">There's no prediction right now. It needs a new timetable from the MTA. <a href="#routes">See typical waits instead</a>.</p></section>`);
+  if(!F||!F.days.length)return none();
+  id=F.routes[id]?id:F.routes.M15?"M15":Object.keys(F.routes)[0]; const B=F.backtest, P=F.periods, now=new Intl.DateTimeFormat("en-CA",{timeZone:"America/New_York"}).format(new Date());
+  const keep=F.days.map((d,i)=>i).filter(i=>F.days[i].date>=now), use=keep;   // hide days already gone
+  if(!use.length||!id)return none();
+  const D=use.map(i=>F.days[i]), grid=use.map(i=>F.routes[id][i]);
+  const cells=[]; grid.forEach((g,d)=>g.forEach((v,p)=>{if(v!=null)cells.push({v,d,p});})); cells.sort((a,b)=>a.v-b.v);
+  if(!cells.length)return none();
+  const lo=cells[0],hi=cells[cells.length-1], DAY={Mon:"Monday",Tue:"Tuesday",Wed:"Wednesday",Thu:"Thursday",Fri:"Friday",Sat:"Saturday",Sun:"Sunday"};
+  const ties=c=>cells.filter(x=>x.p===c.p&&Math.round(x.v)===Math.round(c.v)).map(x=>x.d).sort((a,b)=>a-b);
+  const lod=ties(lo),hid=ties(hi), flat=Math.round(hi.v)-Math.round(lo.v)<2;
+  const span=a=>{const n=a.map(d=>DAY[D[d].dow]);return a.length===D.length?"every day":a.length>2&&a[a.length-1]-a[0]===a.length-1?`${n[0]} to ${n[n.length-1]}`:n.length>1?n.slice(0,-1).join(", ")+" and "+n[n.length-1]:n[0];};
+  const at=(c,a)=>`${PNAME[P[c.p]].toLowerCase()}, ${span(a)}`;
+  sheet(`<section><h1>When should you ride this week?</h1><p class="lede">Pick your bus. Each box is how many minutes you can expect to wait.</p>
+      <div style="margin:18px 0 0">${findBox("ws","Your bus, like M15 or Bx12",rid(id))}</div>
+      <div class="rhead" style="margin-top:26px">${tag(id,true)}<h2 style="font-size:22px">${line(byId[id]||{})}</h2></div>
+      <p class="says" style="margin-top:14px">${flat?`This one is steady all week: about ${lo.v.toFixed(0)} to ${hi.v.toFixed(0)} minutes.`:`<span class="up">Best: ${at(lo,lod)}, about ${lo.v.toFixed(0)} min.</span><br><span class="dn">Worst: ${at(hi,hid)}, about ${hi.v.toFixed(0)} min.</span>`}</p>
+      <table class="week"><thead><tr><th><span class="sr">Time of day</span></th>${D.map(d=>`<th>${d.date===now?"Today":d.dow}<small>${+d.date.slice(5,7)}/${+d.date.slice(8)}</small></th>`).join("")}</tr></thead><tbody>
+      ${P.map((p,i)=>`<tr><th scope="row" style="text-align:left;vertical-align:middle">${PSHORT[p]}</th>${grid.map((g,d)=>`<td class="w w${wc(g[i])}${!flat&&lo.p===i&&lod.includes(d)?" best":""}${!flat&&hi.p===i&&hid.includes(d)?" worst":""}">${g[i]==null?"–":g[i].toFixed(0)}</td>`).join("")}</tr>`).join("")}</tbody></table>
+      <div style="margin-top:12px">${key()}</div>
+      ${D.some(d=>d.note)?`<p class="sub" style="margin-top:14px">${D.filter(d=>d.note).map(d=>`<b>${d.dow} ${+d.date.slice(5,7)}/${+d.date.slice(8)}</b>: ${d.note}`).join(" · ")}</p>`:""}</section>
+    <section><h2>How good is it?</h2><p class="sub" style="max-width:62ch">I predicted ${B.days} past days using only data from at least a week before each one, then checked against what the buses did.</p>
+      <div class="facts"><div><b>${B.mae.toFixed(1)} min</b>average miss</div><div><b>${B.within2_pct}%</b>of predictions landed within 2 minutes</div><div><b>${B.timetable_mae.toFixed(1)} min</b>average miss if you just trust the timetable</div></div>
+      <details><summary>How the prediction works</summary><div class="prose">
+        <p>It starts from the timetable for that exact date, so weekends, holidays and school breaks are already in it. Then it adds the extra wait your route usually has at that time of day, learned from ${F.train_days} recorded days.</p>
+        <p>These are averages over a few hours. Your own wait can still be much shorter or longer. It can't see a crash, a detour or a parade coming.</p>
+        ${F.rain?`<p>Rain isn't included. On ${F.rain.wet_days} wet days, waits were ${Math.abs(F.rain.pct)}% ${F.rain.pct>=0?"longer":"shorter"} than on dry ones, give or take ${(2*F.rain.se).toFixed(1)} points, ${Math.abs(F.rain.pct)>2*F.rain.se?"a real effect but a small one":"which is too small to tell apart from chance"}.</p>`:""}
+        <p>Always guessing a route's overall average misses by ${B.average_mae.toFixed(1)} min. Outlook made ${day(F.generated_at.slice(0,10))}, using recordings through ${day(F.data_through)}.</p></div></details></section>`);
+  wireFind("ws",x=>go("week/"+x));
+}
+
+/* ---------- methods ---------- */
+function methods(){
+  const m=byId.M15;
+  sheet(`<section class="prose"><h1>How I measured it</h1><p class="lede">Every number here comes from bus positions I recorded myself, checked against the MTA's own data.</p>
+    <div class="facts" style="margin:24px 0 8px"><div><b>${mil(T.rows)}</b>bus positions recorded</div><div><b>${num(T.vehicles)}</b>buses tracked</div><div><b>${S.used_days} days</b>clean enough to measure, of ${S.days} recorded</div></div>
+    <h3>From dots to waits</h3><p>The MTA publishes where every bus is, live, and I save it every 30 seconds. From that I work out when each bus reached each stop, and the gap until the next one.</p>
+    <p>If you walk up at a random moment, you're more likely to land in a long gap than a short one. So the typical wait is longer than half the average gap:</p>
+    <p class="formula"><b>typical wait = sum of (gap²) ÷ (2 × sum of gaps)</b><br>Buses at a steady 10 minutes apart: you wait 5. Gaps that alternate 1 and 19 minutes: you wait 9, with the same number of buses.</p>
+    <p>I run the same sum on the timetable for the same dates and hours. The difference is the <b>extra wait</b>${m?`. On the M15, the timetable works out to ${m.swt.toFixed(1)} minutes and the real wait is ${m.awt.toFixed(1)}`:""}.</p>
+    ${V?`<h3>Does it match the MTA?</h3><p>The MTA has published how much extra time riders wait on each route. I compared ${V.n} routes. A score of 1 is a perfect match, 0 is no match.</p>
+    <div class="facts" style="margin-bottom:16px"><div><b>${V.wait_spearman.toFixed(2)}</b>how closely my route ranking matches theirs</div><div><b>${V.wait_partial_pearson.toFixed(2)}</b>after removing what the timetable alone explains</div><div><b>${V.excess_spearman.toFixed(2)}</b>match on extra wait, a harder test</div></div>
+    <p>The MTA's figures are from 2017 to 2019, the latest it has released, so this checks which routes are worse than others. It can't check today's exact minutes. <a href="${V.url}" target="_blank" rel="noopener">See the MTA data</a></p>`:""}
+    <h3>What to keep in mind</h3><ul>
+      <li><b>It assumes you don't check a schedule.</b> For buses that come every 20 minutes or more, checking first will beat these waits.</li>
+      <li><b>My recorder has gaps.</b> It runs on my laptop. I only use stretches of two hours or more with nothing missing, ${num(S.used_hours)} hours in all, starting ${day(S.used_first)}. Before that I don't have the matching timetable.</li>
+      <li><b>Main numbers are weekdays.</b> The prediction page covers weekends too.</li>
+      <li><b>Shuttles and school trips are left out,</b> because they have no public timetable.</li></ul>
+    <h3>A mistake I fixed</h3><p>Until December 2026 this site said real waits were about double the timetable. That was wrong. I had stacked several versions of the timetable on top of each other, which made buses look scheduled far more often than they are, and I had counted some of my recorder's own gaps as missing buses. The corrected gap is ${PLAN.toFixed(0)} minutes against ${WAIT.toFixed(0)}. Rankings of extra wait changed too, and they now agree with the MTA's instead of contradicting them.</p>
+    <p class="sub" style="margin-top:28px">Inspired by subway.fyi. Code on <a href="https://github.com/alexwolfkami-svg/bus-index" target="_blank" rel="noopener">GitHub</a>. Last rebuilt ${day(DATA.generated_at.slice(0,10))}.</p></section>`);
+}
+
+/* ---------- map ---------- */
+let MD=null,mapP=null,map=null,tiles=null,lines={},dots=null,focusL=null,you=null,sel_=null;
+const mapData=()=>mapP||(mapP=fetch("map.json").then(r=>{if(!r.ok)throw 0;return r.json();}).then(d=>{d.stop=Object.fromEntries(d.stops.map(s=>[s.stop_id,s]));return MD=d;}).catch(e=>{mapP=null;throw e;}));
+const TILE=t=>`https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_${t}_Gray_Base/MapServer/tile/{z}/{y}/{x}`;
+function setTiles(){if(!map)return;if(tiles)map.removeLayer(tiles);tiles=L.tileLayer(TILE(document.documentElement.dataset.theme==="dark"?"Dark":"Light"),{attribution:"Tiles © Esri",maxZoom:16}).addTo(map);}
+function initMap(){
+  if(map){map.invalidateSize();return;}
+  map=L.map("map",{preferCanvas:true,maxZoom:16,minZoom:10,zoomControl:false}).setView([40.72,-73.94],11);
+  L.control.zoom({position:"topleft"}).addTo(map); setTiles();
+  city(); map.on("zoomend",()=>{if(here==="map")paint();});
+  $("#grip").onclick=()=>$("#panel").classList.toggle("shut");
+}
+const city=()=>map.fitBounds([[40.53,-74.2],[40.91,-73.72]],innerWidth>760?{paddingBottomRight:[390,10],animate:false}:{paddingTopLeft:[0,110],paddingBottomRight:[0,130],animate:false});
+const shut=on=>{if(innerWidth<=760)$("#panel").classList.toggle("shut",on);};
+const panel=(top,body)=>{$("#ptop").innerHTML=findBox("ms","Route, street or stop")+top;$("#pbody").innerHTML=body;$("#pbody").scrollTop=0;
+  wireFind("ms",id=>go("map/"+id),t=>{const n=t.trim().toLowerCase();return !MD||n.length<3?[]:MD.stops.filter(s=>(s.name||"").toLowerCase().includes(n)).sort((a,b)=>b.n-a.n).slice(0,5).map(s=>({label:`${stopName(s.name)} <small class="sub">stop</small>`,go:()=>go("map/stop/"+s.stop_id)}));});
+  $$("#pbody [data-s]").forEach(b=>b.onclick=()=>go("map/stop/"+b.dataset.s));};
+const stopRow=(s,w)=>`<button class="row" data-s="${s.stop_id}"><span>${stopName(s.name)}<small>${s.routes.map(rid).join(", ")}</small></span><span class="badge w w${wc(w)}">${w.toFixed(0)} min</span></button>`;
+async function mapPage(a,b){
+  initMap(); clearLive();
+  $("#legend").innerHTML=`<h2>How long you wait</h2>${key()}<p id="hint"></p>`;
+  if(!MD){panel(`<h1>Loading the map…</h1>`,"");}
+  try{await mapData();}catch(e){panel(`<h1>The map didn't load</h1><p class="sub">Check your connection, then open this page again.</p>`,"");return;}
+  if(here!=="map")return;
+  sel_=a==="stop"?{stop:MD.stop[b]}:byId[a]?{route:byId[a]}:null;
+  if(!sel_||!(sel_.stop||sel_.route)){sel_=null;
+    const top=R.filter(r=>!express(r.route_id)).sort((x,y)=>y.awt-x.awt).slice(0,30);
+    panel(`<div class="acts"><button class="btn quiet small" id="near">Stops near me</button></div><h1>Longest waits in the city</h1><p class="sub">Local buses. Tap one here, or tap a line on the map.</p>`,top.map(r=>`<button class="row" data-m="${r.route_id}"><span>${tag(r.route_id)}<small>${line(r)}</small></span><span class="badge w w${wc(r.awt)}">${r.awt.toFixed(0)} min</span></button>`).join(""));
+    $$("#pbody [data-m]").forEach(b=>b.onclick=()=>go("map/"+b.dataset.m));
+    $("#near").onclick=near; $("#panel").style.removeProperty("--peek"); shut(true); if(focusL){map.removeLayer(focusL);focusL=null;city();} paint(); return;}
+  if(sel_.route)showRoute(sel_.route); else showStop(sel_.stop);
+}
+function back(){return `<div class="acts"><a class="btn quiet small" href="#map">← Whole city</a></div>`;}
+function showRoute(r){
+  const st=MD.stops.filter(s=>s.routes.includes(r.route_id)).map(s=>{const d=MD.detail[s.stop_id].filter(x=>x.r===r.route_id);return [s,d.length?d.reduce((t,x)=>t+x.w*x.n,0)/d.reduce((t,x)=>t+x.n,0):s.awt];}).sort((a,b)=>b[1]-a[1]);
+  panel(`${back()}<div class="rhead" style="margin-top:12px">${tag(r.route_id)}<span style="flex:1">${line(r)}</span></div><h1>${r.awt.toFixed(0)} min typical wait</h1><p class="sub">The timetable works out to ${r.swt.toFixed(0)}. <a href="#bus/${r.route_id}">Full report</a></p>`,st.map(([s,w])=>stopRow(s,w)).join(""));
+  if(focusL)map.removeLayer(focusL); focusL=L.featureGroup();
+  (MD.shapes[r.route_id]||[]).forEach(l=>{L.polyline(l,{color:css("--txt"),weight:8,opacity:.85}).addTo(focusL);L.polyline(l,{color:css("--w"+wc(r.awt)),weight:5,opacity:1}).addTo(focusL);});
+  st.forEach(([s,w])=>dot(s,w,innerWidth>760?5:3).addTo(focusL));
+  focusL.addTo(map); $("#panel").style.setProperty("--peek","268px"); shut(true); paint();
+  if(focusL.getLayers().length)map.fitBounds(focusL.getBounds(),innerWidth>760?{paddingTopLeft:[30,30],paddingBottomRight:[410,90]}:{paddingTopLeft:[20,110],paddingBottomRight:[20,285]});
+}
+function showStop(s){
+  panel(`${back()}<h1>${stopName(s.name)}</h1><p class="sub">Typical weekday wait for each bus here.</p>`,
+    MD.detail[s.stop_id].map(d=>`<button class="row" data-go="${d.r}"><span>${tag(d.r)}<small>toward ${stopName(d.to)}</small></span><span class="badge w w${wc(d.w)}">${d.w.toFixed(0)} min</span></button>`).join("")+(s.n<500?`<p class="sub" style="margin-top:12px">Few recordings here, so treat this as rough.</p>`:""));
+  $$("#pbody [data-go]").forEach(b=>b.onclick=()=>go("bus/"+b.dataset.go));
+  if(focusL)map.removeLayer(focusL); focusL=L.featureGroup([L.circleMarker([s.lat,s.lon],{radius:13,weight:4,color:css("--accent"),fill:false})]).addTo(map);
+  shut(false); map.setView(innerWidth>760?[s.lat,s.lon]:[s.lat-.004,s.lon],16); paint();
+}
+const dot=(s,w,rad)=>L.circleMarker([s.lat,s.lon],{radius:rad,weight:1,color:css("--txt"),fillColor:css("--w"+wc(w)),fillOpacity:1}).bindTooltip(`${stopName(s.name)}: ${w.toFixed(0)} min`).on("click",()=>go("map/stop/"+s.stop_id));
+/* far out: route lines only. close in: stops only for what's on screen. */
+let lineLayer=null;
+function paint(){
+  if(!MD||here!=="map")return;
+  const z=map.getZoom(), close=z>=14, onRoute=sel_&&sel_.route;
+  if(dots){map.removeLayer(dots);dots=null;}
+  if(!lineLayer){lineLayer=L.layerGroup();
+    Object.keys(MD.shapes).filter(id=>byId[id]).sort((a,b)=>express(b)-express(a)||byId[a].awt-byId[b].awt).forEach(id=>MD.shapes[id].forEach(l=>L.polyline(l,{color:css("--w"+wc(byId[id].awt)),weight:express(id)?1:2.4,opacity:.85}).bindTooltip(`${rid(id)}: ${byId[id].awt.toFixed(0)} min`,{sticky:true}).on("click",()=>go("map/"+id)).addTo(lineLayer)));}
+  if(onRoute)map.removeLayer(lineLayer); else lineLayer.addTo(map);
+  lineLayer.eachLayer(l=>l.setStyle({opacity:close?.25:.85}));
+  if(close&&!onRoute){const b=map.getBounds().pad(.15);dots=L.layerGroup(MD.stops.filter(s=>b.contains([s.lat,s.lon])).map(s=>dot(s,s.awt,z>=16?7:z>=15?5.5:4))).addTo(map);}
+  if(focusL)focusL.eachLayer(l=>l.bringToFront&&l.bringToFront());
+  $("#hint").textContent=onRoute?"Dots are stops on this route.":close?"Each dot is a bus stop.":"Each line is a route (thin ones are express). Zoom in to see stops.";
+}
+function near(){
+  const b=$("#near"); if(!navigator.geolocation){b.textContent="Location isn't available";return;} b.textContent="Finding you…";
+  navigator.geolocation.getCurrentPosition(p=>{const {latitude:a,longitude:o}=p.coords,k=Math.cos(a*Math.PI/180);
+    if(you)map.removeLayer(you); you=L.circleMarker([a,o],{radius:9,weight:4,color:"#fff",fillColor:"#2850ad",fillOpacity:1}).addTo(map);
+    const n=MD.stops.map(s=>[Math.hypot(s.lat-a,(s.lon-o)*k)*69,s]).sort((x,y)=>x[0]-y[0]);
+    if(n[0][0]>3){b.textContent="Stops near me";$("#pbody").insertAdjacentHTML("afterbegin",`<p class="sub" style="padding:12px 0">You're outside the area these buses cover.</p>`);return;}
+    map.setView([a,o],16); panel(`${back()}<h1>Stops near you</h1>`,n.slice(0,12).map(x=>stopRow(x[1],x[1].awt)).join("")); shut(false);
+  },()=>{b.textContent="Couldn't get your location";},{timeout:8000});
+}
+
+/* ---------- live (only when the site has a feed) ---------- */
+let liveT=null,liveL=null,liveR="",liveB=[];
+function clearLive(){if(liveL&&map){map.removeLayer(liveL);liveL=null;}}
+function stopLive(){clearInterval(liveT);liveT=null;if(map)clearLive();}
+function livePage(id){
+  initMap(); [dots,focusL,lineLayer].forEach(l=>l&&map.removeLayer(l)); dots=focusL=null; liveR=byId[id]?id:"";
+  $("#legend").innerHTML=`<h2>Live buses</h2><p style="margin:0">Each dot is one bus, coloured by borough.</p>`;
+  panel(`<h1>Finding buses…</h1>`,""); shut(true); pull(); clearInterval(liveT); liveT=setInterval(pull,20000);
+}
+const LC={mn:"#1f8f88",bx:"#d0593a",bk:"#3f6bd6",qn:"#c4961f",si:"#5f9a40"};
+async function pull(){
+  try{const r=await fetch("/api/live",{cache:"no-store"});if(!r.ok)throw 0;liveB=(await r.json()).buses||[];}
+  catch(e){if(here==="live")panel(`<h1>The live feed isn't answering</h1><p class="sub">It comes straight from the MTA and drops out sometimes. This page retries every 20 seconds.</p>`,"");return;}
+  if(here!=="live")return;
+  const n={}; liveB.forEach(b=>{if(b.route)n[b.route]=(n[b.route]||0)+1;});
+  if(liveL)map.removeLayer(liveL);
+  liveL=L.layerGroup(liveB.filter(b=>b.lat&&(!liveR||b.route===liveR)).map(b=>L.circleMarker([b.lat,b.lon],{radius:liveR?7:4,weight:1,color:"#1f1b16",fillColor:LC[boro(b.route||"")]||"#888",fillOpacity:1}).bindTooltip(rid(b.route||"Bus")).on("click",()=>byId[b.route]&&go("live/"+b.route)))).addTo(map);
+  if(document.activeElement&&document.activeElement.id==="ms")return;
+  panel(liveR?`<div class="acts"><a class="btn quiet small" href="#live">← All buses</a></div><h1>${n[liveR]||0} ${rid(liveR)} buses out now</h1><p class="sub"><a href="#bus/${liveR}">How long you wait for it</a></p>`:`<h1>${num(liveB.length)} buses out now</h1><p class="sub">Updates every 20 seconds.</p>`,
+    liveR?"":Object.entries(n).filter(x=>byId[x[0]]).sort((a,b)=>b[1]-a[1]).slice(0,20).map(([r,c])=>`<button class="row" data-l="${r}"><span>${tag(r)}</span><b>${c} buses</b></button>`).join(""));
+  wireFind("ms",x=>go("live/"+x)); $$("#pbody [data-l]").forEach(b=>b.onclick=()=>go("live/"+b.dataset.l));
+}
+
+/* ---------- theme + start ---------- */
+const icon=()=>{$("#theme").textContent=document.documentElement.dataset.theme==="dark"?"☀":"☾";};
+$("#theme").onclick=()=>{const t=document.documentElement.dataset.theme==="dark"?"light":"dark";document.documentElement.dataset.theme=t;try{localStorage.setItem("bi-theme",t);}catch(e){} icon();setTiles();if(here==="map"){if(sel_&&sel_.route)showRoute(sel_.route);else paint();}};
+icon(); addEventListener("hashchange",route); route();
+</script>
+</body>
+</html>

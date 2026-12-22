@@ -25,3 +25,4 @@ recent_buses.csv
 
 # Built site — Cloudflare Pages generates this from committed reports
 web/index.html
+web/map.json

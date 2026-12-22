@@ -2,8 +2,7 @@
 
 The app has two parts:
 
-- **The site** (Map / Routes / Methods) — a single self-contained `web/index.html`
-  with all data inlined. Works as a plain static file; needs no server.
+- **The site** — `web/index.html` with its data inlined, plus `web/map.json` for the map. Works as a plain static file; needs no server.
 - **The Live page + "Stops near me"** — the Live page calls `/api/live`, which the
   FastAPI backend proxies from MTA Bus Time so the API key stays server-side.
   ("Stops near me" is browser geolocation and works anywhere served over HTTPS.)
@@ -95,7 +94,7 @@ Now every day the Mac refreshes the data, pushes, and Cloudflare redeploys — h
 - The public site has **no Live page** (static build; no backend). Everything else — league
   table, Your Bus, Map, Routes, Prediction — updates daily. To add live buses later, deploy
   Path B's backend somewhere and point the Live tab at it.
-- Git stays lean: the 7.6 MB `index.html` is **not** committed (Cloudflare builds it); only the
+- Git stays lean: `index.html` and `map.json` are **not** committed (Cloudflare builds it); only the
   small JSON reports change day to day.
 
 ---
@@ -136,22 +135,21 @@ code; it only ever goes in the host's environment-variable settings.
 
 The site is a snapshot. To update the numbers later:
 ```bash
-python metric/compute_index.py   # recompute from the recorded data (~1 min)
-python web/build_site.py         # re-inline into web/index.html
+DEPLOY=0 ./refresh.sh            # measure new days, rebuild the reports and the site
 ```
 Then redeploy (Path A: re-run `python web/build_site.py --static` and re-drop `web/`, or just
 push to GitHub if Pages builds from the repo; Path B: push to GitHub → auto-build).
 To also refresh the schedule baseline, re-download the static GTFS first
-(see `metric/compute_index.py` header).
+(the timetable expires every few months; keep the old copy, because `metric/headways.py --rebuild`
+needs the timetable that was in force on each recorded day).
 
 ---
 
 ## Consistent coverage (so the forecast is trustworthy)
 
-The forecast is only as good as the data behind it. Recorded coverage currently
-swings between **~13 and ~20 of 24 hours per day** — the recorder stops whenever
-the Mac sleeps. Because the gaps move around day to day, the model partly learns
-the *recorder's* schedule instead of the buses'. Steady coverage fixes that.
+Only unbroken stretches of recording count, so every hour the recorder is off is an hour
+that can't be measured. So far 71 of 128 days had enough to use. The recorder stops
+whenever the Mac sleeps.
 
 Poll rate is NOT the problem — vehicles are polled every 30s, which is plenty.
 It is purely **uptime**. Levers, cheapest first:
@@ -182,8 +180,7 @@ launchctl list | grep busawful     # confirm it's back with a fresh PID
 
 ## Enabling live bus positions (the /api proxy)
 
-The site can show live buses without ever exposing the MTA key. A pair of
-Cloudflare Pages Functions (`functions/api/live.js`, `functions/api/alerts.js`)
+The site can show live buses without ever exposing the MTA key. Cloudflare Pages Functions (`functions/api/live.js`; `alerts.js` is there but unused)
 fetch the GTFS-realtime feeds server-side and return JSON; the key lives only in
 a Cloudflare env var. The decoder is dependency-free (`functions/_gtfsrt.js`).
 
@@ -249,27 +246,29 @@ That's it — it now records 24/7 and restarts itself on reboot or error. (The r
 already contains the full `busawful/` package, `requirements.txt`, and `refresh.sh`;
 your key and recorded data stay local to the VM — both are gitignored.)
 
-### Part 2 — nightly recompute + deploy on the VM (optional; unsticks the counters)
+### Part 2 — nightly recompute + deploy on the VM (optional)
 
-This makes pings/days/date advance automatically and frees your Mac completely.
+Do this only after Part 1 has been running for a day. **Copy the history over first.** A new VM
+has none of the past data, so running `refresh.sh` there without it would publish a site built
+from a day or two of recording.
 
-1. **Schedule baseline data** (one-time) — `compute_index.py` needs the static
-   GTFS; download it per the header of `metric/compute_index.py` into `data/gtfs/`.
-2. **Let the VM push to GitHub** — create a GitHub Personal Access Token (repo
-   scope) and store it once:
+1. **Copy the measured days and the timetable** from the Mac (small; the raw pings can stay put):
    ```bash
-   git config --global credential.helper store
-   # the first push will prompt for username + the token; it's saved after that
+   rsync -av -e "ssh -i ~/.ssh/busawful_oracle" data/headways data/gtfs ubuntu@YOUR_VM_PUBLIC_IP:~/busawful/data/
    ```
-3. **Cron the full refresh** (runs 05:40 daily, recomputes everything + pushes →
-   Cloudflare redeploys):
+2. **Turn off the Mac's refresh jobs**, so only one machine pushes:
    ```bash
-   crontab -e
-   # add this line:
-   40 5 * * *  cd ~/busawful && PY=.venv/bin/python ./refresh.sh --full >> logs/refresh.log 2>&1
+   launchctl unload ~/Library/LaunchAgents/com.busawful.refresh.plist ~/Library/LaunchAgents/com.busawful.refresh-full.plist
    ```
-   A server is always on, so unlike the Mac this actually fires every night.
-
-Once Part 2 runs, you can unload the Mac's launchd jobs
-(`com.busawful.recorder`, `com.busawful.refresh`, `com.busawful.refresh-full`)
-and stop worrying about keeping the laptop awake.
+3. **Test on the VM without publishing**, and check that the day count it prints matches the site:
+   ```bash
+   cd ~/busawful && DEPLOY=0 ./refresh.sh
+   ```
+   The ping and bus totals come from the raw archive, so they will be lower until
+   `data/vehicle_positions` is copied too.
+4. **Let the VM push to GitHub**: create a GitHub token limited to this one repo, run
+   `git config --global credential.helper store`, and paste the token at the first push prompt.
+5. **Schedule it** with `crontab -e`:
+   ```bash
+   40 5 * * *  cd ~/busawful && ./refresh.sh >> logs/refresh.log 2>&1
+   ```
