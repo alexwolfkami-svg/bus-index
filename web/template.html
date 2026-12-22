@@ -203,6 +203,16 @@ footer{display:flex;justify-content:space-between;gap:14px;flex-wrap:wrap;align-
 #legend{position:absolute;z-index:1000;left:14px;bottom:26px;max-width:380px;padding:13px 15px;background:var(--card);border:1px solid var(--line);border-radius:6px;box-shadow:0 6px 20px #0002;font-size:14px}
 #legend h2{font:700 16px/1.3 var(--sans);letter-spacing:0;color:var(--accent);margin-bottom:8px}
 #legend p{color:var(--muted);margin-top:8px}
+.stops{list-style:none;margin:10px 0 0;padding:0;font-size:15px}
+.stops li{position:relative;padding:8px 0 8px 24px}
+.stops li::before{content:"";position:absolute;left:4px;top:14px;width:9px;height:9px;border:2px solid var(--txt);border-radius:50%;background:var(--card);z-index:1}
+.stops li::after{content:"";position:absolute;left:9px;top:20px;bottom:-14px;width:3px;background:var(--line)}
+.stops li:last-child::after{display:none}
+.stops li:first-child{font-weight:700}
+.stops li:first-child::before{background:var(--accent);border-color:var(--accent)}
+.pulse{display:inline-block;width:9px;height:9px;margin-right:7px;border-radius:50%;background:#2f9e5b;animation:pulse 1.6s infinite}
+@keyframes pulse{50%{opacity:.25}}
+@media(prefers-reduced-motion:reduce){.pulse{animation:none}}
 #grip{display:none}
 .leaflet-tooltip{font:600 14px var(--sans)}
 
@@ -507,7 +517,7 @@ const TILE=t=>`https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World
 function setTiles(){if(!map)return;if(tiles)map.removeLayer(tiles);tiles=L.tileLayer(TILE(document.documentElement.dataset.theme==="dark"?"Dark":"Light"),{attribution:"Tiles © Esri",maxZoom:16}).addTo(map);}
 function initMap(){
   if(map){map.invalidateSize();return;}
-  map=L.map("map",{preferCanvas:true,maxZoom:16,minZoom:10,zoomControl:false}).setView([40.72,-73.94],11);
+  map=L.map("map",{preferCanvas:true,renderer:L.canvas({tolerance:6}),maxZoom:16,minZoom:10,zoomControl:false}).setView([40.72,-73.94],11);
   L.control.zoom({position:"topleft"}).addTo(map); setTiles();
   city(); map.on("zoomend",()=>{if(here==="map")paint();});
   $("#grip").onclick=()=>$("#panel").classList.toggle("shut");
@@ -574,27 +584,143 @@ function near(){
   },()=>{b.textContent="Couldn't get your location";},{timeout:8000});
 }
 
-/* ---------- live (only when the site has a feed) ---------- */
-let liveT=null,liveL=null,liveR="",liveB=[];
-function clearLive(){if(liveL&&map){map.removeLayer(liveL);liveL=null;}}
-function stopLive(){clearInterval(liveT);liveT=null;if(map)clearLive();}
-function livePage(id){
-  initMap(); [dots,focusL,lineLayer].forEach(l=>l&&map.removeLayer(l)); dots=focusL=null; liveR=byId[id]?id:"";
-  $("#legend").innerHTML=`<h2>Live buses</h2><p style="margin:0">Each dot is one bus, coloured by borough.</p>`;
-  panel(`<h1>Finding buses…</h1>`,""); shut(true); pull(); clearInterval(liveT); liveT=setInterval(pull,20000);
+/* ---------- live (only when the site has a feed) ----------
+   Each bus reports about every 30 seconds. When a new report arrives, its dot glides from
+   where it was to the new spot, along its route line, over about the time the real bus took. */
+let liveT=null,liveRaf=0,liveL=null,liveLine=null,liveRing=null,liveTrail=null,liveR="",liveId="",liveWant="",liveFollow=true,liveAt=0,liveFail=false,liveDraw=0,liveSec=0,DEST=null;
+const LB=new Map(), LC={mn:"#1f8f88",bx:"#d0593a",bk:"#3f6bd6",qn:"#c4961f",si:"#5f9a40"}, liveC=r=>LC[boro(r||"")]||"#888";
+const CALM=matchMedia("(prefers-reduced-motion: reduce)").matches;
+const busNo=id=>String(id||"").split("_").pop();
+const KX=Math.cos(40.72*Math.PI/180)*111320, KY=110540, metres=(a,b)=>Math.hypot((a[0]-b[0])*KY,(a[1]-b[1])*KX);
+function clearLive(){[liveL,liveLine,liveRing,liveTrail].forEach(l=>l&&map.removeLayer(l));liveL=liveLine=liveRing=liveTrail=null;LB.forEach(o=>{o.m=null;});}
+function stopLive(){if(!liveT)return;clearInterval(liveT);liveT=null;cancelAnimationFrame(liveRaf);if(map)clearLive();LB.clear();liveR=liveId=liveWant="";liveAt=0;}
+
+/* nearest point on a route line: how far off it is, which segment, how far along */
+function onLine(l,p){let best={d:1e9,i:0,s:0},run=0;
+  for(let i=1;i<l.length;i++){const ax=(l[i-1][1]-p[1])*KX,ay=(l[i-1][0]-p[0])*KY,dx=(l[i][1]-l[i-1][1])*KX,dy=(l[i][0]-l[i-1][0])*KY,len=Math.hypot(dx,dy)||1e-6;
+    const t=Math.max(0,Math.min(1,-(ax*dx+ay*dy)/(len*len))),d=Math.hypot(ax+t*dx,ay+t*dy); if(d<best.d)best={d,i,s:run+t*len}; run+=len;}
+  return best;}
+function dirLine(r,dir){const ls=MD&&MD.shapes[r]; return ls?ls[Math.min(dir||0,ls.length-1)]:null;}
+function pathTo(a,b,r,dir){const l=dirLine(r,dir),d=metres(a,b);
+  if(l){const p=onLine(l,a),q=onLine(l,b); if(p.d<70&&q.d<70&&q.s>=p.s&&q.s-p.s<d*2+80)return [a,...l.slice(p.i,q.i),b];}
+  return [a,b];}
+function along(path,f){if(f>=1||path.length<2)return path[path.length-1];
+  let tot=0;const seg=path.slice(1).map((p,i)=>{const m=metres(path[i],p);tot+=m;return m;}); let want=f*tot;
+  for(let i=0;i<seg.length;i++){if(want<=seg[i]){const t=seg[i]?want/seg[i]:0,a=path[i],b=path[i+1];return [a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t];} want-=seg[i];}
+  return path[path.length-1];}
+
+function livePage(r,no){
+  const fresh=!liveT, was=liveR, wasBus=liveWant;
+  initMap(); [dots,focusL,lineLayer].forEach(l=>l&&map.removeLayer(l)); dots=focusL=null; sel_=null;
+  liveR=r||""; liveWant=no||""; if(liveWant!==wasBus||fresh){liveId="";liveFollow=true;}
+  $("#legend").innerHTML=`<h2>Live buses</h2><p style="margin:0">${liveWant?"The line is its route. Small dots are its stops.":liveR?"Tap a bus to follow it.":"Each dot is a bus, colored by borough. Tap one to follow it."}</p>`;
+  if(fresh){
+    map.off("dragstart",unfollow).on("dragstart",unfollow);
+    panel(`<h1>Finding buses…</h1>`,""); liveT=setInterval(()=>{if(!document.hidden)pull();},9000); pull(); liveRaf=requestAnimationFrame(liveStep);
+    mapData().then(()=>{if(here==="live"&&liveT){liveScene();livePanel();}}).catch(()=>{});
+  }
+  liveR?$("#panel").style.setProperty("--peek",liveWant?"300px":"268px"):$("#panel").style.removeProperty("--peek");
+  shut(true);
+  if(!liveR&&(fresh||was))city();
+  if(!fresh){liveScene();livePanel();}
 }
-const LC={mn:"#1f8f88",bx:"#d0593a",bk:"#3f6bd6",qn:"#c4961f",si:"#5f9a40"};
+document.addEventListener("visibilitychange",()=>{if(!document.hidden&&liveT)pull();});
+function unfollow(){if(here==="live"&&liveId&&liveFollow){liveFollow=false;followBtn();}}
+function followBtn(){const b=$("#lfollow");if(b){b.textContent=liveFollow?"Following":"Follow again";b.classList.toggle("quiet",liveFollow);}}
+
 async function pull(){
-  try{const r=await fetch("/api/live",{cache:"no-store"});if(!r.ok)throw 0;liveB=(await r.json()).buses||[];}
-  catch(e){if(here==="live")panel(`<h1>The live feed isn't answering</h1><p class="sub">It comes straight from the MTA and drops out sometimes. This page retries every 20 seconds.</p>`,"");return;}
-  if(here!=="live")return;
-  const n={}; liveB.forEach(b=>{if(b.route)n[b.route]=(n[b.route]||0)+1;});
-  if(liveL)map.removeLayer(liveL);
-  liveL=L.layerGroup(liveB.filter(b=>b.lat&&(!liveR||b.route===liveR)).map(b=>L.circleMarker([b.lat,b.lon],{radius:liveR?7:4,weight:1,color:"#1f1b16",fillColor:LC[boro(b.route||"")]||"#888",fillOpacity:1}).bindTooltip(rid(b.route||"Bus")).on("click",()=>byId[b.route]&&go("live/"+b.route)))).addTo(map);
-  if(document.activeElement&&document.activeElement.id==="ms")return;
-  panel(liveR?`<div class="acts"><a class="btn quiet small" href="#live">← All buses</a></div><h1>${n[liveR]||0} ${rid(liveR)} buses out now</h1><p class="sub"><a href="#bus/${liveR}">How long you wait for it</a></p>`:`<h1>${num(liveB.length)} buses out now</h1><p class="sub">Updates every 20 seconds.</p>`,
-    liveR?"":Object.entries(n).filter(x=>byId[x[0]]).sort((a,b)=>b[1]-a[1]).slice(0,20).map(([r,c])=>`<button class="row" data-l="${r}"><span>${tag(r)}</span><b>${c} buses</b></button>`).join(""));
-  wireFind("ms",x=>go("live/"+x)); $$("#pbody [data-l]").forEach(b=>b.onclick=()=>go("live/"+b.dataset.l));
+  let got; try{const r=await fetch("/api/live",{cache:"no-store"});if(!r.ok)throw 0;got=(await r.json()).buses||[];if(!got.length)throw 0;}
+  catch(e){if(here!=="live"||!liveT)return;liveFail=true;if(!LB.size)panel(`<h1>The live feed isn't answering</h1><p class="sub">It comes straight from the MTA and drops out sometimes. This page keeps trying.</p>`,"");return;}
+  if(here!=="live"||!liveT)return;
+  const now=performance.now(), first=!LB.size, seen=new Set(); liveFail=false; liveAt=now;
+  got.forEach(b=>{ if(!b.lat||!b.id)return; seen.add(b.id); const p=[b.lat,b.lon], o=LB.get(b.id);
+    if(!o){LB.set(b.id,{b,pos:p,path:[p],t0:now,dur:1,m:null});return;}
+    const end=o.path[o.path.length-1], gap=metres(end,p);
+    if(gap>3){const took=b.ts&&o.b.ts?(b.ts-o.b.ts)*1000:30000;
+      o.path=metres(o.pos,p)>2500?[p]:pathTo(o.pos,p,b.route,b.dir); o.t0=now; o.dur=Math.max(15000,Math.min(50000,took*1.25));}
+    if(o.b.route!==b.route&&o.m){liveL&&liveL.removeLayer(o.m);o.m=null;}
+    o.b=b; });
+  LB.forEach((o,id)=>{if(!seen.has(id)){if(o.m&&liveL)liveL.removeLayer(o.m);LB.delete(id);}});
+  liveScene(first); livePanel();
+}
+
+/* put the right dots on the map for what's selected; dots that stay are left alone */
+let liveKey="";
+function liveScene(force){
+  if(!LB.size)return;
+  if(liveWant&&!liveId){for(const [id,o] of LB)if(busNo(id)===liveWant&&o.b.route===liveR){liveId=id;break;}}
+  const key=[liveR,liveId,!!MD].join("|"), changed=force||key!==liveKey||!liveL; liveKey=key;
+  if(changed){clearLive(); const col=liveC(liveR), sel=LB.get(liveId);
+    if(liveR&&MD&&MD.shapes[liveR]){liveLine=L.featureGroup();
+      const mine=sel?dirLine(liveR,sel.b.dir):null;
+      MD.shapes[liveR].forEach(l=>{const on=!mine||l===mine;if(on)L.polyline(l,{color:css("--txt"),weight:8,opacity:.8,interactive:false}).addTo(liveLine);L.polyline(l,{color:col,weight:on?5:3,opacity:on?1:.35,interactive:false}).addTo(liveLine);});
+      if(sel)routeStops(liveR,sel.b.dir).forEach(x=>L.circleMarker([x.s.lat,x.s.lon],{radius:3.5,weight:1.5,color:css("--txt"),fillColor:"#fff",fillOpacity:1}).bindTooltip(stopName(x.s.name)).addTo(liveLine));
+      liveLine.addTo(map);}
+    if(sel){liveTrail=L.polyline([sel.pos],{color:"#fff",weight:4,opacity:.95,interactive:false}).addTo(map);
+      liveRing=L.circleMarker(sel.pos,{radius:16,weight:3,color:col,fillColor:col,fillOpacity:.18,interactive:false}).addTo(map);}
+    liveL=L.layerGroup().addTo(map);
+    if(sel)aim(sel.pos,Math.max(15,Math.min(16,map.getZoom())));
+    else if(liveR&&liveLine&&liveLine.getLayers().length)map.fitBounds(liveLine.getBounds(),innerWidth>760?{paddingTopLeft:[30,30],paddingBottomRight:[410,90]}:{paddingTopLeft:[20,90],paddingBottomRight:[20,285]});
+  }
+  LB.forEach((o,id)=>{const show=!liveR||o.b.route===liveR||id===liveId;
+    if(show&&!o.m){const me=id===liveId;
+      o.m=L.circleMarker(o.pos,{radius:me?10:liveR?7:4.5,weight:me?3:liveR?2:1,color:me||liveR?"#fff":"#1f1b16",fillColor:liveC(o.b.route),fillOpacity:1}).bindTooltip(`${rid(o.b.route||"Bus")} · bus ${busNo(id)}`).on("click",()=>o.b.route&&go(`live/${o.b.route}/${busNo(id)}`)).addTo(liveL);
+      if(!me&&liveId&&LB.get(liveId)&&LB.get(liveId).m)LB.get(liveId).m.bringToFront();}
+    else if(!show&&o.m){liveL.removeLayer(o.m);o.m=null;}});
+}
+/* centre a spot in the part of the map the panel doesn't cover */
+function aimOff(){const h=map.getSize().y;return innerWidth>760?[192,0]:[0,h/2-(80+h-300)/2];}
+function aim(p,z,glide){const c=map.unproject(map.project(p,z).add(aimOff()),z);glide?map.panTo(c,{animate:true,duration:1.2,easeLinearity:.5}):map.setView(c,z,{animate:false});}
+
+function liveStep(t){
+  if(!liveT)return; liveRaf=requestAnimationFrame(liveStep);
+  if(t-liveDraw<(CALM?1000:liveR?33:200))return; liveDraw=t;
+  LB.forEach((o,id)=>{ if(!o.m&&id!==liveId){if(t-o.t0>=o.dur)o.pos=o.path[o.path.length-1];else o.pos=along(o.path,(t-o.t0)/o.dur);return;}
+    const f=(t-o.t0)/o.dur, p=along(o.path,Math.max(0,f)); if(p[0]!==o.pos[0]||p[1]!==o.pos[1]){o.pos=p;if(o.m)o.m.setLatLng(p);} });
+  const s=LB.get(liveId);
+  if(s&&liveRing){liveRing.setLatLng(s.pos); if(!CALM)liveRing.setRadius(15+4*Math.sin(t/450));
+    const tr=liveTrail.getLatLngs(), last=tr[tr.length-1]; if(metres([last.lat,last.lng],s.pos)>4)liveTrail.addLatLng(s.pos);}
+  if(t-liveSec>1000){liveSec=t; liveAgo();
+    if(s&&liveFollow&&!document.hidden){const off=aimOff(),z=map.getSize(),at=map.latLngToContainerPoint(s.pos);
+      if(Math.abs(at.x-(z.x/2-off[0]))>z.x*.13||Math.abs(at.y-(z.y/2-off[1]))>z.y*.11)aim(s.pos,map.getZoom(),true);}}
+}
+function liveAgo(){const e=$("#ago");if(!e)return; const s=LB.get(liveId);
+  e.textContent=liveFail?"Reconnecting to the MTA…":s&&s.b.ts?`Last heard from ${Math.max(0,Math.round(Date.now()/1000-s.b.ts))} seconds ago`:`Updated ${Math.round((performance.now()-liveAt)/1000)} seconds ago`;}
+
+/* where a bus is headed, and the stops still ahead of it */
+function dest(r,d){ if(!MD)return "";
+  if(!DEST){const c={};Object.values(MD.detail).forEach(v=>v.forEach(x=>{if(!x.to)return;const k=x.r+"|"+x.d;(c[k]=c[k]||{})[x.to]=(c[k][x.to]||0)+x.n;}));DEST=Object.fromEntries(Object.entries(c).map(([k,v])=>[k,Object.entries(v).sort((a,b)=>b[1]-a[1])[0][0]]));}
+  return DEST[r+"|"+d]||"";}
+const RSTOPS={};
+function routeStops(r,d){ if(!MD)return []; const k=r+"|"+d; if(RSTOPS[k])return RSTOPS[k]; const l=dirLine(r,d);
+  return RSTOPS[k]=l?MD.stops.filter(s=>s.routes.includes(r)&&MD.detail[s.stop_id].some(x=>x.r===r&&x.d===d)).map(s=>({s,at:onLine(l,[s.lat,s.lon])})).filter(x=>x.at.d<120).sort((a,b)=>a.at.s-b.at.s):[];}
+function ahead(b){const all=routeStops(b.route,b.dir); let i=all.findIndex(x=>x.s.stop_id===String(b.stop_id));
+  if(i<0){const l=dirLine(b.route,b.dir);if(!l)return [];const p=onLine(l,[b.lat,b.lon]);i=all.findIndex(x=>x.at.s>p.s);if(i<0)return [];}
+  return all.slice(i,i+7).map(x=>x.s);}
+const atEnd=b=>{const l=dirLine(b.route,b.dir);return !!l&&metres(l[l.length-1],[b.lat,b.lon])<350;};
+const toward=b=>{const t=dest(b.route,b.dir);return t?`toward ${stopName(t)}`:"";};
+
+function livePanel(){
+  if(!LB.size||(document.activeElement&&document.activeElement.id==="ms"))return;
+  const y=$("#pbody").scrollTop, ago=`<p class="sub"><span class="pulse"></span><span id="ago"></span></p>`, sel=LB.get(liveId);
+  if(liveWant){
+    const up=`<div class="acts"><a class="btn quiet small" href="#live/${liveR}">← All ${rid(liveR)} buses</a>${sel?`<button class="btn small" id="lfollow"></button>`:""}</div>`;
+    if(!sel)panel(`${up}<h1>Bus ${esc(liveWant)} isn't on the ${rid(liveR)} right now</h1><p class="sub">It may have finished its run. Pick another one.</p>`,"");
+    else{const b=sel.b,next=ahead(b);
+      panel(`${up}<div class="rhead" style="margin-top:12px">${tag(b.route)}<span style="flex:1">${toward(b)}</span></div><h1>${next.length?`Next stop: ${stopName(next[0].name)}`:atEnd(b)?"At the end of its route":`Bus ${busNo(liveId)}`}</h1>${ago}`,
+        (next.length>1?`<ol class="stops">${next.map(s=>`<li>${stopName(s.name)}</li>`).join("")}</ol>`:"")+(byId[b.route]?`<p class="sub" style="margin-top:12px"><a href="#bus/${b.route}">How long people wait for the ${rid(b.route)}</a></p>`:"")+`<p class="sub" style="margin-top:8px">Bus ${busNo(liveId)}. Buses report about every 30 seconds, so the dot runs about a minute behind the real bus.</p>`);
+      followBtn(); $("#lfollow").onclick=()=>{liveFollow=!liveFollow;if(liveFollow)aim(sel.pos,Math.max(15,map.getZoom()),false);followBtn();};}
+  }else if(liveR){
+    const on=[...LB].filter(([,o])=>o.b.route===liveR).sort((a,b)=>(a[1].b.dir||0)-(b[1].b.dir||0)||busNo(a[0]).localeCompare(busNo(b[0])));
+    panel(`<div class="acts"><a class="btn quiet small" href="#live">← All buses</a></div><h1>${on.length} ${rid(liveR)} ${on.length===1?"bus":"buses"} out now</h1>${ago}`,
+      on.map(([id,o])=>{const n=MD&&MD.stop[o.b.stop_id];return `<button class="row" data-b="${busNo(id)}"><span>${toward(o.b)||"Bus "+busNo(id)}<small>${n?"Next stop: "+stopName(n.name):atEnd(o.b)?"At the end of its route":"Bus "+busNo(id)}</small></span><b>Follow</b></button>`;}).join("")||`<p class="sub" style="padding:12px 0">None are running at the moment.</p>`);
+    $$("#pbody [data-b]").forEach(x=>x.onclick=()=>go(`live/${liveR}/${x.dataset.b}`));
+  }else{
+    const n={};LB.forEach(o=>{if(o.b.route)n[o.b.route]=(n[o.b.route]||0)+1;});
+    panel(`<h1>${num(LB.size)} buses out now</h1>${ago}`,Object.entries(n).filter(x=>byId[x[0]]).sort((a,b)=>b[1]-a[1]).slice(0,20).map(([r,c])=>`<button class="row" data-l="${r}"><span>${tag(r)}</span><b>${c} buses</b></button>`).join(""));
+    $$("#pbody [data-l]").forEach(b=>b.onclick=()=>go("live/"+b.dataset.l));
+  }
+  $("#ms").placeholder="Find a route"; wireFind("ms",x=>go("live/"+x)); $("#pbody").scrollTop=y; liveAgo();
 }
 
 /* ---------- theme + start ---------- */

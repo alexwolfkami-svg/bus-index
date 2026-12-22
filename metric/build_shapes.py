@@ -63,6 +63,7 @@ def main() -> None:
                    trim(shape_id) AS shape_id, count(*) AS c
             FROM {trips} WHERE trim(shape_id) <> '' GROUP BY 1,2,3
         ) QUALIFY row_number() OVER (PARTITION BY route_id,dir ORDER BY c DESC)=1
+        ORDER BY route_id, dir   -- the live map relies on direction 0 coming first
     """).fetchall()
 
     colors = dict(con.execute(f"""

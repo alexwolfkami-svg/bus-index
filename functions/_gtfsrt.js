@@ -47,7 +47,11 @@ export function decodeVehiclePositions(buf) {
     const route_id = trip && trip[5] ? str(trip[5][0]) : null;  // TripDescriptor.route_id = 5
     const vehR = vp[8]; const veh = vehR ? readMessage(vehR[0].s, vehR[0].e) : null; // VehicleDescriptor = 8
     const id = veh && veh[1] ? str(veh[1][0]) : null;           // VehicleDescriptor.id = 1
-    buses.push({ id, route: route_id, lat, lon, bearing: bearing != null ? Math.round(bearing) : null, trip: trip_id });
+    const dir = trip && trip[6] ? trip[6][0] : null;            // TripDescriptor.direction_id = 6
+    const ts = vp[5] ? vp[5][0] : null;                         // VehiclePosition.timestamp = 5
+    const stop_id = vp[7] ? str(vp[7][0]) : null;               // VehiclePosition.stop_id = 7 (next stop)
+    buses.push({ id, route: route_id, lat, lon, bearing: bearing != null ? Math.round(bearing) : null,
+      trip: trip_id, dir, stop_id, ts });
   }
   return buses;
 }
