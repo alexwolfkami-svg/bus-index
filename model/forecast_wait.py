@@ -91,14 +91,29 @@ def backtest(df: pd.DataFrame) -> dict:
         m = learn(tr)
         avg = (tr.wait * tr.hrs).groupby(tr.r).sum() / tr.hrs.groupby(tr.r).sum()
         pred = [p + extra(m, r, w, q) for p, r, w, q in zip(te.plan, te.r, te.weekend, te.period)]
-        rows.append(pd.DataFrame({"y": te.wait, "pred": pred, "plan": te.plan, "avg": te.r.map(avg), "d": t}))
+        rows.append(pd.DataFrame({"y": te.wait, "pred": pred, "plan": te.plan, "avg": te.r.map(avg), "d": t,
+                                  "period": te.period, "weekend": te.weekend, "train": tr.d.nunique()}))
     b = pd.concat(rows).dropna()
     e = (b.pred - b.y).abs()
     ratio = b.y / b.pred
     mae = lambda c: float((b[c] - b.y).abs().mean())
+    r2 = lambda c: round(1 - float(((b.y - b[c]) ** 2).sum() / ((b.y - b.y.mean()) ** 2).sum()), 2)
+    # Misses on the same day are related, so uncertainty comes from resampling whole days.
+    g = b.assign(m=e, t=(b.plan - b.y).abs(), n=1).groupby("d")[["m", "t", "n"]].sum().to_numpy()
+    bs = g[np.random.default_rng(0).integers(0, len(g), (5000, len(g)))].sum(axis=1)
+    ci = lambda x, k: [round(float(v), k) for v in np.percentile(x, [2.5, 97.5])]
+    by = lambda c: {str(k): {"mae": round(float(v.mean()), 2), "n": int(len(v))} for k, v in e.groupby(b[c])}
     return {"days": int(b.d.nunique()), "checks": int(len(b)), "mae": round(float(e.mean()), 2),
             "median_err": round(float(e.median()), 2),
             "within2_pct": round(100 * float((e <= 2).mean())),
+            "within": {str(k): round(100 * float((e <= k).mean())) for k in (1, 2, 3, 5)},
+            "first": str(b.d.min())[:10], "last": str(b.d.max())[:10], "min_train_days": int(b.train.min()),
+            "bias": round(float((b.pred - b.y).mean()), 2), "rmse": round(float(((b.pred - b.y) ** 2).mean() ** .5), 2),
+            "r2": {"model": r2("pred"), "timetable": r2("plan"), "average": r2("avg")},
+            "mae_ci": ci(bs[:, 0] / bs[:, 2], 2),
+            "better_pct": round(100 * (1 - g[:, 0].sum() / g[:, 1].sum())),
+            "better_ci": ci(100 * (1 - bs[:, 0] / bs[:, 1]), 0), "days_better": int((g[:, 0] < g[:, 1]).sum()),
+            "by_period": by("period"), "by_weekend": by("weekend"),
             "timetable_mae": round(mae("plan"), 2), "average_mae": round(mae("avg"), 2),
             "lo": round(float(ratio.quantile(.1)), 3), "hi": round(float(ratio.quantile(.9)), 3)}
 
