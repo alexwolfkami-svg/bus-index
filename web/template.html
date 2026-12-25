@@ -365,7 +365,7 @@ function route(){
   if(rest[0]!=="stop")rest=rest.map((x,i)=>p==="bus"&&i===1?x:real(x));
   PAGES[p][1](...rest);
   if(!isMap){ const up=PAGES[p][2],nx=up?"":MENU[MENU.indexOf(p)+1];
-    $("#main .sheet").insertAdjacentHTML("beforeend",`<footer><span>Bus Index is an independent student project by <a href="#about">Alex</a>. Not affiliated with the MTA.</span>${up?`<a class="btn" href="#${up}">← Back to ${PAGES[up][0]}</a>`:nx?`<a class="btn" href="#${nx}">Next: ${PAGES[nx][0]} →</a>`:`<a class="btn quiet" href="#home">Back to the start</a>`}</footer>`);
+    $("#main .sheet").insertAdjacentHTML("beforeend",`<footer><span>Bus Index is an independent student project by <a href="#about">Alex W.</a> Not affiliated with the MTA.</span>${up?`<a class="btn" href="#${up}">← Back to ${PAGES[up][0]}</a>`:nx?`<a class="btn" href="#${nx}">Next: ${PAGES[nx][0]} →</a>`:`<a class="btn quiet" href="#home">Back to the start</a>`}</footer>`);
     if(!same||!rest.length)$("#main").scrollTop=0; }
   document.title=(p==="home"?"Bus Index · how long NYC buses really make you wait":`${PAGES[p][0]} · Bus Index`);
 }
